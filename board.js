@@ -1,95 +1,172 @@
-/* إرتقِ | IRTAQY — السبورة التفاعلية (Canvas) */
+/* إرتقِ | IRTAQY — السبورة التفاعلية v1.1: صفحات متعددة + خلفية صورة + ممحاة حقيقية */
 class IrtaqyBoard {
   constructor(canvas, opts = {}) {
-    this.cv = canvas;
-    this.ctx = canvas.getContext("2d");
+    this.cv = canvas; this.ctx = canvas.getContext("2d");
     this.W = 1600; this.H = 900;
     canvas.width = this.W; canvas.height = this.H;
+    this.layer = document.createElement("canvas");   // طبقة الرسم (للممحاة الحقيقية)
+    this.layer.width = this.W; this.layer.height = this.H;
+    this.lctx = this.layer.getContext("2d");
     this.editable = !!opts.editable;
     this.emit = opts.onEvent || function () {};
-    this.strokes = []; this.cur = null;
-    this.color = "#111827"; this.width = 14;
-    this.pending = []; this.timer = null;
+    this.onChange = opts.onChange || function () {};
+    this.pages = [this.newPage()]; this.pi = 0; this.cur = null;
+    this.color = "#111827"; this.width = 14; this.penOnly = false;
+    this.pending = []; this.timer = null; this.raf = 0;
     this.redraw();
     if (this.editable) this.bind();
   }
+  newPage() { return { strokes: [], bg: null, img: null }; }
+  get page() { return this.pages[this.pi]; }
   setTool(color, width) { this.color = color; this.width = width; }
-  paper() { this.ctx.fillStyle = "#ffffff"; this.ctx.fillRect(0, 0, this.W, this.H); }
-  redraw() { this.paper(); this.strokes.forEach((s) => this.drawStroke(s)); }
+  setPenOnly(v) { this.penOnly = v; this.cv.style.touchAction = v ? "pan-y pinch-zoom" : "none"; }
+
+  /* ---------- العرض ---------- */
+  schedule() { if (this.raf) return; this.raf = requestAnimationFrame(() => { this.raf = 0; this.compose(); }); }
+  render(ctx) {
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, this.W, this.H);
+    const im = this.page.img;
+    if (im) {
+      const k = Math.min(this.W / im.width, this.H / im.height);
+      const w = im.width * k, h = im.height * k;
+      ctx.drawImage(im, (this.W - w) / 2, (this.H - h) / 2, w, h);
+    }
+    ctx.drawImage(this.layer, 0, 0);
+  }
+  compose() { this.render(this.ctx); }
+  redraw() {
+    this.lctx.clearRect(0, 0, this.W, this.H);
+    this.page.strokes.forEach((s) => this.drawStroke(s));
+    this.compose();
+  }
+  loadImg(p) {
+    if (!p.bg || p.img) return;
+    const im = new Image();
+    im.onload = () => { p.img = im; if (this.page === p) this.compose(); };
+    im.src = p.bg;
+  }
   style(s) {
-    const c = this.ctx;
-    c.strokeStyle = s.c; c.fillStyle = s.c; c.lineWidth = s.w;
-    c.lineCap = "round"; c.lineJoin = "round";
+    const c = this.lctx, er = s.c === "erase";
+    c.globalCompositeOperation = er ? "destination-out" : "source-over";
+    c.strokeStyle = er ? "#000" : s.c; c.fillStyle = c.strokeStyle;
+    c.lineWidth = s.w; c.lineCap = "round"; c.lineJoin = "round";
   }
   drawStroke(s) {
     if (!s || !s.p || !s.p.length) return;
-    const c = this.ctx; this.style(s);
-    const P = s.p.map(([x, y]) => [x * this.W, y * this.H]);
+    const c = this.lctx; this.style(s);
+    const P = s.p.map(([x, y]) => [x * this.W, y * this.H]), n = P.length;
     c.beginPath(); c.arc(P[0][0], P[0][1], s.w / 2, 0, Math.PI * 2); c.fill();
-    if (P.length > 1) {
+    if (n > 1) {
       c.beginPath(); c.moveTo(P[0][0], P[0][1]);
-      for (let i = 1; i < P.length; i++) c.lineTo(P[i][0], P[i][1]);
-      c.stroke();
+      for (let i = 1; i < n - 1; i++) c.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
+      c.lineTo(P[n - 1][0], P[n - 1][1]); c.stroke();
     }
   }
+
+  /* ---------- الرسم ---------- */
   begin(color, width, x, y) {
     this.cur = { c: color, w: width, p: [[x, y]] };
-    this.strokes.push(this.cur);
-    this.drawStroke(this.cur);
+    this.page.strokes.push(this.cur);
+    this.drawStroke(this.cur); this.schedule();
   }
   extend(pts) {
     const s = this.cur; if (!s) return;
-    const c = this.ctx; this.style(s);
+    const c = this.lctx; this.style(s);
+    const W = this.W, H = this.H;
     for (const p of pts) {
-      const q = s.p[s.p.length - 1];
-      s.p.push(p);
-      c.beginPath(); c.moveTo(q[0] * this.W, q[1] * this.H); c.lineTo(p[0] * this.W, p[1] * this.H); c.stroke();
+      s.p.push(p); const n = s.p.length;
+      c.beginPath();
+      if (n === 2) { c.moveTo(s.p[0][0] * W, s.p[0][1] * H); c.lineTo((s.p[0][0] + p[0]) / 2 * W, (s.p[0][1] + p[1]) / 2 * H); }
+      else {
+        const a = s.p[n - 3], b = s.p[n - 2];
+        c.moveTo((a[0] + b[0]) / 2 * W, (a[1] + b[1]) / 2 * H);
+        c.quadraticCurveTo(b[0] * W, b[1] * H, (b[0] + p[0]) / 2 * W, (b[1] + p[1]) / 2 * H);
+      }
+      c.stroke();
+    }
+    this.schedule();
+  }
+  end() {
+    const s = this.cur; this.cur = null;
+    if (s && s.p.length > 1) {
+      const n = s.p.length, a = s.p[n - 2], b = s.p[n - 1], c = this.lctx; this.style(s);
+      c.beginPath(); c.moveTo((a[0] + b[0]) / 2 * this.W, (a[1] + b[1]) / 2 * this.H); c.lineTo(b[0] * this.W, b[1] * this.H); c.stroke();
+      this.schedule();
     }
   }
-  end() { this.cur = null; }
   flush() {
     clearTimeout(this.timer); this.timer = null;
     if (this.pending.length) { this.emit({ t: "m", p: this.pending }); this.pending = []; }
   }
-  clear() { this.strokes = []; this.cur = null; this.redraw(); this.emit({ t: "clear" }); }
-  undo() { this.cur = null; this.strokes.pop(); this.redraw(); this.emit({ t: "undo" }); }
-  load(strokes) { this.strokes = Array.isArray(strokes) ? strokes : []; this.cur = null; this.redraw(); }
-  /* استقبال أحداث من الأستاذ (عند التلميذ) */
+
+  /* ---------- أوامر الأستاذ (تُرسل للتلاميذ) ---------- */
+  clear() { this.page.strokes = []; this.cur = null; this.redraw(); this.emit({ t: "clear" }); }
+  undo() { this.cur = null; this.page.strokes.pop(); this.redraw(); this.emit({ t: "undo" }); }
+  go(i) {
+    if (i < 0 || i >= this.pages.length || i === this.pi) return;
+    this.pi = i; this.cur = null; this.loadImg(this.page); this.redraw(); this.onChange(); this.emit({ t: "page", i });
+  }
+  addPage() {
+    this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null;
+    this.redraw(); this.onChange(); this.emit({ t: "addpage" });
+  }
+  setBg(data) {
+    const p = this.page; p.bg = data || null; p.img = null; this.loadImg(p); this.compose(); this.onChange();
+    this.emit({ t: "bg", i: this.pi, data: p.bg });
+  }
+
+  /* ---------- الحالة الكاملة (للتلميذ الجديد) ---------- */
+  serialize() { return { pi: this.pi, pages: this.pages.map((p) => ({ strokes: p.strokes, bg: p.bg })) }; }
+  load(st) {
+    const pages = st && Array.isArray(st.pages) && st.pages.length ? st.pages : [{ strokes: [], bg: null }];
+    this.pages = pages.map((p) => ({ strokes: p.strokes || [], bg: p.bg || null, img: null }));
+    this.pi = Math.min(Math.max(0, (st && st.pi) | 0), this.pages.length - 1);
+    this.cur = null; this.loadImg(this.page); this.redraw(); this.onChange();
+  }
+  toBlob(cb) {
+    const c = document.createElement("canvas"); c.width = this.W; c.height = this.H;
+    this.render(c.getContext("2d")); c.toBlob(cb, "image/png");
+  }
+
+  /* ---------- استقبال أحداث الأستاذ (عند التلميذ) ---------- */
   apply(m) {
     try {
-      if (m.t === "b") this.begin(String(m.c), Number(m.w), Number(m.x), Number(m.y));
-      else if (m.t === "m") this.extend(m.p);
-      else if (m.t === "e") this.end();
-      else if (m.t === "clear") { this.strokes = []; this.cur = null; this.redraw(); }
-      else if (m.t === "undo") { this.cur = null; this.strokes.pop(); this.redraw(); }
+      switch (m.t) {
+        case "b": this.begin(String(m.c), Number(m.w), Number(m.x), Number(m.y)); break;
+        case "m": this.extend(m.p); break;
+        case "e": this.end(); break;
+        case "clear": this.page.strokes = []; this.cur = null; this.redraw(); break;
+        case "undo": this.cur = null; this.page.strokes.pop(); this.redraw(); break;
+        case "page": if (m.i >= 0 && m.i < this.pages.length) { this.pi = m.i; this.cur = null; this.loadImg(this.page); this.redraw(); this.onChange(); } break;
+        case "addpage": this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.redraw(); this.onChange(); break;
+        case "bg": { const p = this.pages[m.i]; if (!p) break; p.bg = m.data || null; p.img = null; if (m.i === this.pi) { this.loadImg(p); this.compose(); } this.onChange(); break; }
+      }
     } catch (e) { /* تجاهل الرسائل التالفة */ }
   }
+
   bind() {
     const cv = this.cv; let drawing = false;
     const pt = (e) => {
-      const r = cv.getBoundingClientRect();
-      const cl = (v) => Math.min(1, Math.max(0, v));
+      const r = cv.getBoundingClientRect(), cl = (v) => Math.min(1, Math.max(0, v));
       return [+cl((e.clientX - r.left) / r.width).toFixed(4), +cl((e.clientY - r.top) / r.height).toFixed(4)];
     };
     cv.addEventListener("pointerdown", (e) => {
       if (e.button > 0) return;
+      if (this.penOnly && e.pointerType === "touch") return;
       e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true;
       const [x, y] = pt(e);
       this.begin(this.color, this.width, x, y);
       this.emit({ t: "b", c: this.color, w: this.width, x, y });
     });
     cv.addEventListener("pointermove", (e) => {
-      if (!drawing) return;
-      e.preventDefault();
-      const p = pt(e); this.extend([p]); this.pending.push(p);
+      if (!drawing) return; e.preventDefault();
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      const pts = (evs.length ? evs : [e]).map(pt);
+      this.extend(pts); this.pending.push(...pts);
       if (!this.timer) this.timer = setTimeout(() => this.flush(), 40);
     });
-    const up = () => {
-      if (!drawing) return; drawing = false;
-      this.flush(); this.end(); this.emit({ t: "e" });
-    };
-    cv.addEventListener("pointerup", up);
-    cv.addEventListener("pointercancel", up);
+    const up = () => { if (!drawing) return; drawing = false; this.flush(); this.end(); this.emit({ t: "e" }); };
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
   }
 }
 window.IrtaqyBoard = IrtaqyBoard;

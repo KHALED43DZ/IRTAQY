@@ -64,6 +64,9 @@ summary{cursor:pointer;padding:14px 18px;font-weight:700;font-size:1.1rem}
 .code b{letter-spacing:.2em;direction:ltr;font-size:1.05rem}
 .status{color:#E5484D;font-size:1.2rem}
 .status.ok{color:#3DD68C}
+.status.warn{color:#F2B632}
+.rtt{font-size:.75rem;color:#9FC0C8;direction:ltr;min-width:2.5em;text-align:end}
+.pagechip{position:absolute;inset-block-start:8px;inset-inline-start:8px;background:#0E2A33CC;color:#fff;border-radius:9px;padding:2px 10px;font-size:.85rem;font-weight:700;direction:ltr}
 
 .layout{display:grid;gap:12px;padding:12px;max-width:1200px;margin:0 auto}
 @media(min-width:960px){.layout{grid-template-columns:1fr 340px;align-items:start}}
@@ -96,6 +99,7 @@ body[data-role="student"] .stage canvas{cursor:default;touch-action:auto}
 .tb i{display:block;width:22px;height:var(--s);background:var(--ink);border-radius:9px}
 .tb.sel{border-color:var(--gold);background:#FFF6DC}
 .tb.txt{font-size:.88rem;font-weight:600}
+.tb:disabled{opacity:.4}
 
 .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 .perm{background:#E3F6EC;color:#0B6B3B;border-radius:9px;padding:4px 12px;font-weight:600;font-size:.9rem}

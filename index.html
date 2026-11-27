@@ -17,7 +17,7 @@
 <div id="home">
   <div class="verbar">
     <span>إرتقِ · IRTAQY</span>
-    <b id="verTop">الإصدار 1.0.0</b>
+    <b id="verTop">الإصدار 1.1.0</b>
   </div>
 
   <header class="hero">
@@ -60,6 +60,8 @@
           <li>اكتب اسمك واضغط «ابدأ الحصة»، ثم اسمح للمتصفح باستعمال الكاميرا والمايك.</li>
           <li>سيظهر رمز من 6 خانات. اضغط «دعوة» لإرساله للتلاميذ عبر واتساب أو غيره.</li>
           <li>ارسم على السبورة بإصبعك أو بالفأرة. يرى التلاميذ الرسم مباشرة.</li>
+          <li>«＋ صفحة» تضيف صفحة جديدة، و«السابقة/التالية» للتنقل (التلاميذ يتبعونك). «🖼 صورة خلفية» ترفع صورة تمرين أو تلتقطها بالكاميرا لتكتب فوقها.</li>
+          <li>«🔄 قلب الكاميرا» لتصوير دفترك أو الكتاب. «💾 حفظ كصورة» يحفظ الصفحة الحالية.</li>
           <li>عندما يرفع تلميذ يده ✋ تظهر لك علامة في تبويب «التلاميذ». اضغط 🎤 لمنحه المايك، و📷 لمنحه الكاميرا. اضغط مرة أخرى لسحب الإذن.</li>
           <li>ينتهي كل شيء عند الضغط على «إنهاء».</li>
         </ol>
@@ -69,26 +71,29 @@
           <li>ستشاهد السبورة وصورة الأستاذ وتسمعه. صوتك وصورتك مغلقان افتراضياً.</li>
           <li>للمشاركة اضغط «رفع اليد». عندما يوافق الأستاذ يشتغل المايك (والكاميرا إن سمح بها).</li>
           <li>إن لم تسمع الصوت اضغط الزر الذي يظهر على السبورة لتفعيله.</li>
+          <li>الرقم بجانب النقطة الملونة في الأعلى هو زمن الاستجابة: أخضر جيد، برتقالي متوسط، أحمر ضعيف. عند الانقطاع يعيد التطبيق الاتصال تلقائياً.</li>
+          <li>«💾 حفظ كصورة» يحفظ السبورة الحالية في هاتفك.</li>
         </ol>
         <h3>نصائح</h3>
         <ul>
           <li>استعمل متصفح Chrome أو Safari حديثاً.</li>
           <li>الأفضل أن يدرّس الأستاذ من حاسوب أو لوح لسهولة الرسم.</li>
           <li>لا تغلق الصفحة أثناء الحصة، وفي حال انقطاع الاتصال أعد الدخول بنفس الرمز.</li>
-          <li>الحد الأقصى في هذه النسخة 8 تلاميذ لكل حصة.</li>
+          <li>الحد الأقصى في هذه النسخة 8 تلاميذ لكل حصة. الأفضل صور خلفية خفيفة لأنها تُرسل لكل تلميذ.</li>
         </ul>
       </div>
     </details>
   </section>
-  <footer class="foot">نسخة تجريبية · <span id="verFoot">v1.0.0</span></footer>
+  <footer class="foot">نسخة تجريبية · <span id="verFoot">v1.1.0</span></footer>
 </div>
 
 <!-- ============ غرفة الحصة ============ -->
 <main id="room" hidden>
   <div class="roombar">
-    <div class="rb-brand"><strong>إرتقِ</strong><span class="ver" id="verRoom">v1.0.0</span></div>
+    <div class="rb-brand"><strong>إرتقِ</strong><span class="ver" id="verRoom">v1.1.0</span></div>
     <button id="codeChip" class="code" title="نسخ الرمز"><small>رمز الحصة</small><b id="codeText">------</b></button>
-    <span class="status" id="status" title="الاتصال">●</span>
+    <span class="rtt" id="rtt"></span>
+    <span class="status" id="status" title="جودة الاتصال">●</span>
     <button id="btnLeave" class="btn ghost sm student-only">خروج</button>
     <button id="btnEnd" class="btn danger sm teacher-only">إنهاء</button>
   </div>
@@ -101,6 +106,7 @@
           <video id="mainVideo" autoplay playsinline></video>
           <span class="pip-label" id="pipLabel"></span>
         </div>
+        <span class="pagechip" id="pageChip">1/1</span>
         <button id="btnFull" class="fs" title="ملء الشاشة" aria-label="ملء الشاشة">⛶</button>
         <button id="tapPlay" class="tapplay" hidden>🔊 اضغط لتفعيل الصوت</button>
       </div>
@@ -123,14 +129,27 @@
         <div class="grp">
           <button class="tb txt" id="btnEraser">ممحاة</button>
           <button class="tb txt" id="btnUndo">تراجع</button>
-          <button class="tb txt" id="btnClear">مسح الكل</button>
+          <button class="tb txt" id="btnClear">مسح</button>
         </div>
+        <div class="grp">
+          <button class="tb txt" id="btnPrev">◀ السابقة</button>
+          <button class="tb txt" id="btnNext">التالية ▶</button>
+          <button class="tb txt" id="btnAddPage">＋ صفحة</button>
+        </div>
+        <div class="grp">
+          <button class="tb txt" id="btnBg">🖼 صورة خلفية</button>
+          <button class="tb txt" id="btnNoBg" hidden>إزالة الخلفية</button>
+          <button class="tb txt" id="btnPen" title="يتجاهل لمس اليد ويقبل القلم فقط">✍ قلم فقط</button>
+        </div>
+        <input type="file" id="bgFile" accept="image/*" hidden>
       </div>
 
       <div class="controls">
         <button class="btn light teacher-only" id="btnMic">🎤 المايك يعمل</button>
         <button class="btn light teacher-only" id="btnCam">📷 الكاميرا تعمل</button>
+        <button class="btn light teacher-only" id="btnFlip">🔄 قلب الكاميرا</button>
         <button class="btn primary teacher-only" id="btnInvite">دعوة التلاميذ</button>
+        <button class="btn light" id="btnSave">💾 حفظ كصورة</button>
         <button class="btn primary student-only" id="btnHand">✋ رفع اليد</button>
         <button class="btn light student-only" id="btnSelfMic" hidden>🎤 مايكي يعمل</button>
         <span class="perm student-only" id="permNote" hidden></span>
