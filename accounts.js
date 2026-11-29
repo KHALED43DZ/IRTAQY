@@ -27,7 +27,7 @@
   function authView(mode) {
     go("auth"); const c = $("#authCard"); c.replaceChildren();
     const reg = mode === "register";
-    c.append(h("h2", {}, reg ? "إنشاء حساب" : "تسجيل الدخول"),
+    c.append(...[h("h2", {}, reg ? "إنشاء حساب" : "تسجيل الدخول"),
       inviteT ? h("p", { class: "hint" }, "للاشتراك مع الأستاذ سجّل حساب تلميذ أو ادخل بحسابك.") : null,
       reg && field("الاسم الكامل", "aName", { maxlength: 60 }),
       reg && field("رقم الهاتف", "aPhone", { type: "tel", maxlength: 20 }),
@@ -35,7 +35,7 @@
       field("البريد الإلكتروني", "aEmail", { type: "email", autocomplete: "email" }),
       field("كلمة السر (6 أحرف على الأقل)", "aPass", { type: "password", autocomplete: reg ? "new-password" : "current-password" }),
       h("button", { class: "btn primary", onclick: () => submitAuth(reg) }, reg ? "إنشاء الحساب" : "دخول"),
-      h("button", { class: "btn light", onclick: () => authView(reg ? "login" : "register") }, reg ? "لدي حساب" : "ليس لدي حساب"));
+      h("button", { class: "btn light", onclick: () => authView(reg ? "login" : "register") }, reg ? "لدي حساب" : "ليس لدي حساب")].filter(Boolean));
   }
   async function submitAuth(reg) {
     const email = $("#aEmail").value.trim(), password = $("#aPass").value;

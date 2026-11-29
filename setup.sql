@@ -64,3 +64,9 @@ create policy f_ins on fee_settlements for insert to authenticated with check (i
 revoke update on profiles from authenticated; grant update(full_name,phone) on profiles to authenticated;
 revoke update on teachers from authenticated; grant update(subject,level,price_dzd,payment_info,open_room) on teachers to authenticated;
 -- نسبة المنصة fee_pct يعدلها المدير فقط من Table Editor.
+
+-- صلاحيات الوصول عبر الواجهة (ضرورية في مشاريع Supabase الجديدة)
+grant usage on schema public to anon, authenticated;
+grant select on profiles, teachers, subscriptions, fee_settlements to authenticated;
+grant insert on fee_settlements to authenticated;
+grant execute on function is_admin(), request_subscription(uuid,int,text), decide_subscription(uuid,boolean), get_ticket(uuid), redeem_ticket(uuid) to authenticated;

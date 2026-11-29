@@ -1,6 +1,6 @@
 /* إرتقِ | IRTAQY — إعدادات التطبيق */
 window.IRTAQY_CONFIG = {
-  VERSION: "2.0.1",
+  VERSION: "2.0.2",
   // بيانات مشروع Supabase (انظر SETUP.md). اتركها فارغة لاستعمال الحصة السريعة فقط.
   SUPABASE_URL: "https://ypiyozfqmbtwwagkmgoe.supabase.co",
   SUPABASE_KEY: "sb_publishable_SPJVluhBnM2VKbb7EDjjRA_om-3Tw46",
