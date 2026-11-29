@@ -1,6 +1,9 @@
 /* إرتقِ | IRTAQY — إعدادات التطبيق */
 window.IRTAQY_CONFIG = {
-  VERSION: "1.1.0",
+  VERSION: "2.0.0",
+  // بيانات مشروع Supabase (انظر SETUP.md). اتركها فارغة لاستعمال الحصة السريعة فقط.
+  SUPABASE_URL: "",
+  SUPABASE_KEY: "",
   ID_PREFIX: "irtaqy-",
   MAX_STUDENTS: 8,           // الحد الأقصى للتلاميذ في الحصة الواحدة (نسخة التجربة)
   QUALITY: {                 // جودة فيديو الأستاذ

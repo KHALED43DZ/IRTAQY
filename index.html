@@ -14,10 +14,10 @@
 <body data-role="">
 
 <!-- ============ الصفحة الرئيسية ============ -->
-<div id="home">
+<div id="home" class="screen">
   <div class="verbar">
     <span>إرتقِ · IRTAQY</span>
-    <b id="verTop">الإصدار 1.1.0</b>
+    <b id="verTop">الإصدار 2.0.0</b>
   </div>
 
   <header class="hero">
@@ -49,13 +49,19 @@
       <button class="btn dark" id="btnStudent">انضم إلى الحصة</button>
     </section>
   </main>
+  <div class="acct">
+    <button class="btn primary" id="btnAccount">🔐 تسجيل الدخول / إنشاء حساب (اشتراكات وغرفة دائمة)</button>
+    <p class="hint" id="acctNote" hidden>الحسابات غير مفعّلة بعد. الحصة السريعة تعمل بدون حساب.</p>
+  </div>
   <p id="homeErr" class="err" hidden></p>
 
   <section class="help">
     <details open>
       <summary>تعليمات الاستعمال</summary>
       <div class="helpbody">
-        <h3>للأستاذ</h3>
+        <h3>الحسابات والاشتراكات (جديد)</h3>
+        <ol><li>الأستاذ ينشئ حساباً، فيحصل على <b>غرفة دائمة</b> برمز ثابت، ويحدد سعره وطريقة دفعه، ويرسل رابط التسجيل لتلاميذه.</li><li>التلميذ يسجل ويطلب الاشتراك ويدفع للأستاذ مباشرة (بريدي موب أو CCP أو نقداً) ويكتب رقم العملية.</li><li>الأستاذ يؤكد وصول المبلغ، فيُفعَّل الاشتراك لمدة 30 يوماً عن كل شهر ويدخل التلميذ غرفته.</li></ol>
+        <h3>الحصة السريعة (بدون حساب)</h3>
         <ol>
           <li>اكتب اسمك واضغط «ابدأ الحصة»، ثم اسمح للمتصفح باستعمال الكاميرا والمايك.</li>
           <li>سيظهر رمز من 6 خانات. اضغط «دعوة» لإرساله للتلاميذ عبر واتساب أو غيره.</li>
@@ -84,13 +90,24 @@
       </div>
     </details>
   </section>
-  <footer class="foot">نسخة تجريبية · <span id="verFoot">v1.1.0</span></footer>
+  <footer class="foot">نسخة تجريبية · <span id="verFoot">v2.0.0</span></footer>
 </div>
 
+<!-- ============ الحسابات ============ -->
+<section id="auth" class="screen" hidden>
+  <div class="verbar"><span>إرتقِ · IRTAQY</span><b class="verc"></b></div>
+  <div class="wrap"><div class="card" id="authCard"></div><button class="btn light" id="authBack">رجوع</button></div>
+</section>
+<section id="dash" class="screen" hidden>
+  <div class="verbar"><span>إرتقِ · لوحتي</span><b class="verc"></b></div>
+  <div class="wrap" id="dashBody"></div>
+  <div class="wrap"><button class="btn light" id="btnQuick">الحصة السريعة (بدون حساب)</button><button class="btn ghost-d" id="btnLogout">تسجيل الخروج</button></div>
+</section>
+
 <!-- ============ غرفة الحصة ============ -->
-<main id="room" hidden>
+<main id="room" class="screen" hidden>
   <div class="roombar">
-    <div class="rb-brand"><strong>إرتقِ</strong><span class="ver" id="verRoom">v1.1.0</span></div>
+    <div class="rb-brand"><strong>إرتقِ</strong><span class="ver" id="verRoom">v2.0.0</span></div>
     <button id="codeChip" class="code" title="نسخ الرمز"><small>رمز الحصة</small><b id="codeText">------</b></button>
     <span class="rtt" id="rtt"></span>
     <span class="status" id="status" title="جودة الاتصال">●</span>
@@ -176,8 +193,10 @@
 <div id="toast" class="toast" role="status"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="board.js"></script>
 <script src="app.js"></script>
+<script src="accounts.js"></script>
 </body>
 </html>

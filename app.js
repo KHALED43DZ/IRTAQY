@@ -32,7 +32,7 @@
   }
   function homeErr(msg) { const e = $("#homeErr"); e.textContent = msg || ""; e.hidden = !msg; }
   function busy(on) { $("#btnTeacher").disabled = on; $("#btnStudent").disabled = on; }
-  function show(id) { $("#home").hidden = id !== "home"; $("#room").hidden = id !== "room"; }
+  function show(id) { document.querySelectorAll(".screen").forEach((e) => (e.hidden = e.id !== id)); }
   const peerOpts = () => ({ config: { iceServers: [...C.ICE_SERVERS, ...(C.CUSTOM_ICE_SERVERS || [])] }, debug: 0 });
   function genCode() {
     const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -239,25 +239,33 @@
     openTeacherPeer(0);
   }
   function openTeacherPeer(tries) {
-    S.code = genCode();
-    const peer = new Peer(C.ID_PREFIX + S.code, peerOpts());
+    S.code = S.fixed ? S.fixed.code : genCode();
+    const peer = new Peer((S.fixed ? "irtaqy-r-" : C.ID_PREFIX) + S.code, peerOpts());
     S.peer = peer;
     peer.on("open", () => { setStatus("ok"); enterRoom(); });
     peer.on("connection", onStudentConn);
     peer.on("call", onIncomingCall);
     peer.on("disconnected", () => { setStatus("bad"); try { peer.reconnect(); } catch (e) {} });
     peer.on("error", (err) => {
+      if (S.fixed && $("#room").hidden) { try { peer.destroy(); } catch (e) {} S.fixed = null; show("dash"); return toast(err.type === "unavailable-id" ? "غرفتك مفتوحة في جهاز أو نافذة أخرى." : "تعذر الاتصال بالخادم (" + err.type + ")."); }
       if (err.type === "unavailable-id" && tries < 5) { peer.destroy(); return openTeacherPeer(tries + 1); }
       if ($("#room").hidden) { busy(false); homeErr("تعذر الاتصال بالخادم (" + err.type + "). تحقق من الإنترنت وأعد المحاولة."); }
       else toast("مشكلة في الاتصال: " + err.type);
     });
   }
   function onStudentConn(conn) {
-    conn.on("data", (m) => {
+    const onData = (m) => {
       if (!m || typeof m !== "object") return;
       if (m.t === "ping") { try { conn.send({ t: "pong", ts: m.ts }); } catch (e) {} return; }
       const st = S.students.get(conn.peer);
       if (m.t === "hello") {
+        if (S.fixed && !m._ok) {
+          Promise.resolve(S.fixed.verify(m.ticket)).catch(() => null).then((nm) => {
+            if (nm) onData({ ...m, _ok: true, name: nm });
+            else { try { conn.send({ t: "denied" }); } catch (e) {} setTimeout(() => conn.close(), 400); }
+          });
+          return;
+        }
         const sid = String(m.sid || conn.peer);
         for (const [id, s] of [...S.students]) if (s.sid === sid && id !== conn.peer) { try { s.conn.close(); } catch (e) {} dropStudent(id, true); }
         if (S.students.size >= C.MAX_STUDENTS) { try { conn.send({ t: "full" }); } catch (e) {} setTimeout(() => conn.close(), 500); return; }
@@ -274,7 +282,8 @@
         const text = String(m.text || "").slice(0, 300); if (!text) return;
         const msg = { t: "chat", name: st.name, text }; broadcast(msg); addChat(msg);
       }
-    });
+    };
+    conn.on("data", onData);
     conn.on("close", () => dropStudent(conn.peer));
     conn.on("error", () => dropStudent(conn.peer));
   }
@@ -299,7 +308,8 @@
   /* ================== التلميذ ================== */
   function fail(msg) {
     try { S.peer && S.peer.destroy(); } catch (e) {}
-    S.peer = null; S.ended = true; busy(false); show("home"); homeErr(msg);
+    S.peer = null; S.ended = true; busy(false);
+    if (S.fixedStudent) { show("dash"); toast(msg); } else { show("home"); homeErr(msg); }
   }
   function startStudent() {
     const name = $("#sName").value.trim();
@@ -309,6 +319,7 @@
     if (!window.Peer) return homeErr("تعذر تحميل مكتبة الاتصال. تحقق من الإنترنت.");
     homeErr(""); busy(true);
     S.role = "student"; S.name = name; S.code = code; S.ended = false; S.attempts = 0;
+    if (!window.IRTAQY_APP.__acct) { S.fixedStudent = false; S.getTicket = null; }
     S.sid = Math.random().toString(36).slice(2) + Date.now().toString(36);
     connectStudent(false);
   }
@@ -318,9 +329,14 @@
     const giveUp = (msg) => { if (S.peer !== peer) return; retry ? lost() : fail(msg); };
     const timer = setTimeout(() => { if (!ok) giveUp("تعذر دخول الحصة. تأكد من الرمز ومن أن الأستاذ بدأ الحصة."); }, 20000);
     peer.on("open", () => {
-      const conn = peer.connect(C.ID_PREFIX + S.code, { reliable: true });
+      const conn = peer.connect(tid(), { reliable: true });
       S.conn = conn;
-      conn.on("open", () => { ok = true; clearTimeout(timer); conn.send({ t: "hello", name: S.name, sid: S.sid }); startPing(); });
+      conn.on("open", () => {
+        ok = true; clearTimeout(timer);
+        Promise.resolve(S.getTicket ? S.getTicket() : null)
+          .then((tk) => { conn.send({ t: "hello", name: S.name, sid: S.sid, ticket: tk }); startPing(); })
+          .catch(() => fail("لا يملك حسابك اشتراكاً فعالاً مع هذا الأستاذ."));
+      });
       conn.on("data", onTeacherData);
       conn.on("close", () => { if (S.conn === conn) lost(); });
     });
@@ -331,6 +347,7 @@
       giveUp(err.type === "peer-unavailable" ? "رمز الحصة غير صحيح أو أن الأستاذ لم يبدأ الحصة بعد." : "خطأ في الاتصال (" + err.type + ").");
     });
   }
+  const tid = () => (S.fixedStudent ? "irtaqy-r-" : C.ID_PREFIX) + S.code;
   function startPing() {
     clearInterval(S.pingT);
     S.pingT = setInterval(() => { try { S.conn.send({ t: "ping", ts: Date.now() }); } catch (e) {} }, 5000);
@@ -368,6 +385,7 @@
         renderPeople(); callPeers(); break;
       case "perm": applyPerm(!!m.mic, !!m.cam); break;
       case "chat": addChat({ name: String(m.name || ""), text: String(m.text || "") }); break;
+      case "denied": fail("لا يملك حسابك اشتراكاً فعالاً مع هذا الأستاذ."); break;
       case "full": fail("الحصة ممتلئة (الحد الأقصى " + C.MAX_STUDENTS + " تلاميذ)."); break;
       case "kick": S.ended = true; alert("تم إخراجك من الحصة من طرف الأستاذ."); cleanup(); break;
       case "end": S.ended = true; alert("أنهى الأستاذ الحصة. شكراً لك."); cleanup(); break;
@@ -393,7 +411,7 @@
   }
   function callPeers(fresh) {
     if (!S.local || !S.peer) return;
-    [C.ID_PREFIX + S.code, ...S.roster.map((r) => r.id)].forEach((id) => {
+    [tid(), ...S.roster.map((r) => r.id)].forEach((id) => {
       if (S.outCalls.has(id) && !fresh) return;
       const call = S.peer.call(id, S.local, { metadata: { kind: "student" } });
       S.outCalls.set(id, call);
@@ -410,8 +428,7 @@
     btn.textContent = v ? on : off; btn.classList.toggle("off", !v);
   }
   $("#btnTeacher").onclick = startTeacher;
-  $("#btnStudent").onclick = startStudent;
-  $("#btnMic").onclick = () => toggleTrack("audio", $("#btnMic"), "🎤 المايك يعمل", "🔇 المايك متوقف");
+    $("#btnMic").onclick = () => toggleTrack("audio", $("#btnMic"), "🎤 المايك يعمل", "🔇 المايك متوقف");
   $("#btnCam").onclick = () => toggleTrack("video", $("#btnCam"), "📷 الكاميرا تعمل", "🚫 الكاميرا متوقفة");
   $("#btnSelfMic").onclick = () => toggleTrack("audio", $("#btnSelfMic"), "🎤 مايكي يعمل", "🔇 مايكي متوقف");
   $("#btnFlip").onclick = flipCamera;
@@ -443,6 +460,13 @@
     else { try { S.conn.send({ t: "chat", text }); } catch (er) {} }
   };
   window.addEventListener("beforeunload", (e) => { if (S.role === "teacher" && !S.ended && S.students.size) { e.preventDefault(); e.returnValue = ""; } });
+
+  /* واجهة للحسابات (accounts.js) */
+  window.IRTAQY_APP = {
+    teacher(code, name, quality, verify) { S.fixed = { code, verify }; $("#tName").value = name; $("#tQuality").value = quality; startTeacher(); },
+    student(code, name, getTicket) { window.IRTAQY_APP.__acct = true; S.fixedStudent = true; S.getTicket = getTicket; $("#sName").value = name; $("#sCode").value = code; startStudent(); }
+  };
+  $("#btnStudent").onclick = () => { window.IRTAQY_APP.__acct = false; S.fixedStudent = false; S.getTicket = null; startStudent(); };
 
   /* ---------- البداية ---------- */
   const v = "v" + C.VERSION;
