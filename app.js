@@ -155,6 +155,7 @@
     $("#btnBg").onclick = () => $("#bgFile").click();
     $("#bgFile").onchange = (e) => { pickImage(e.target.files[0]); e.target.value = ""; };
     $("#btnNoBg").onclick = () => S.board.setBg(null);
+    $("#btnPan").onclick = () => { const on = !S.board.panMode; S.board.setPanMode(on); $("#btnPan").classList.toggle("sel", on); toast(on ? "الإصبع الواحد يحرك السبورة" : "الإصبع الواحد يرسم"); };
     $("#btnPen").onclick = () => { const on = !S.board.penOnly; S.board.setPenOnly(on); $("#btnPen").classList.toggle("sel", on); toast(on ? "الرسم بالقلم فقط، واللمس للتمرير" : "الرسم باللمس مفعّل"); };
     mark(); apply();
   }
@@ -162,7 +163,7 @@
   function enterRoom() {
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
-    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => broadcast(m), onChange: updatePageUI });
+    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => broadcast(m), onChange: updatePageUI, onView: () => { $("#zReset").hidden = !S.board || S.board.k === 1; } });
     if (S.role === "teacher") {
       initTools(); setTab("people");
       const v = $("#mainVideo"); v.muted = true;
@@ -383,6 +384,7 @@
         S.roster = (m.list || []).filter((r) => r.id !== S.peer.id);
         [...S.tiles.keys()].forEach((id) => { if (!S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
+      case "react": showReact(m.e); break;
       case "perm": applyPerm(!!m.mic, !!m.cam); break;
       case "chat": addChat({ name: String(m.name || ""), text: String(m.text || "") }); break;
       case "denied": fail("لا يملك حسابك اشتراكاً فعالاً مع هذا الأستاذ."); break;
@@ -418,6 +420,26 @@
       call.on("close", () => { if (S.outCalls.get(id) === call) S.outCalls.delete(id); });
     });
   }
+
+  /* ---------- التفاعل (تصفيق/إعجاب) ---------- */
+  const REACTS = ["👏", "👍", "❤️", "🔥"];
+  function showReact(e) {
+    if (!REACTS.includes(e)) return;
+    const box = $("#floats"); if (!box) return;
+    const n = e === "👏" ? 6 : 4;
+    for (let i = 0; i < n; i++) {
+      setTimeout(() => {
+        const f = h("span", { class: "fl", text: e });
+        f.style.left = 8 + Math.random() * 80 + "%";
+        box.append(f); setTimeout(() => f.remove(), 2400);
+      }, i * 140);
+    }
+  }
+  document.querySelectorAll(".rx").forEach((b) => (b.onclick = () => { const e = b.dataset.e; showReact(e); broadcast({ t: "react", e }); }));
+  $("#zIn").onclick = () => S.board && S.board.zoomBy(1.4);
+  $("#zOut").onclick = () => S.board && S.board.zoomBy(1 / 1.4);
+  $("#zReset").onclick = () => S.board && S.board.resetView();
+  window.addEventListener("resize", () => S.board && S.board.resetView());
 
   /* ---------- ربط الأزرار ---------- */
   function toggleTrack(kind, btn, on, off) {

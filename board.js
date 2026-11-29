@@ -10,16 +10,36 @@ class IrtaqyBoard {
     this.editable = !!opts.editable;
     this.emit = opts.onEvent || function () {};
     this.onChange = opts.onChange || function () {};
+    this.onView = opts.onView || function () {};
+    this.k = 1; this.x = 0; this.y = 0; this.panMode = false; this.ptrs = new Map();
+    this.stage = canvas.parentElement; canvas.style.transformOrigin = "0 0";
     this.pages = [this.newPage()]; this.pi = 0; this.cur = null;
     this.color = "#111827"; this.width = 14; this.penOnly = false;
     this.pending = []; this.timer = null; this.raf = 0;
     this.redraw();
-    if (this.editable) this.bind();
+    this.bind();
   }
   newPage() { return { strokes: [], bg: null, img: null }; }
   get page() { return this.pages[this.pi]; }
   setTool(color, width) { this.color = color; this.width = width; }
   setPenOnly(v) { this.penOnly = v; this.cv.style.touchAction = v ? "pan-y pinch-zoom" : "none"; }
+
+  /* ---------- التكبير والتحريك ---------- */
+  setPanMode(v) { this.panMode = v; }
+  applyView() {
+    const r = this.stage.getBoundingClientRect(), k = this.k;
+    this.x = Math.min(0, Math.max(r.width - r.width * k, this.x));
+    this.y = Math.min(0, Math.max(r.height - r.height * k, this.y));
+    this.cv.style.transform = k === 1 ? "none" : "translate(" + this.x + "px," + this.y + "px) scale(" + k + ")";
+    this.onView();
+  }
+  zoomAt(nk, cx, cy) {
+    nk = Math.min(5, Math.max(1, nk));
+    const px = (cx - this.x) / this.k, py = (cy - this.y) / this.k;
+    this.k = nk; this.x = cx - px * nk; this.y = cy - py * nk; this.applyView();
+  }
+  zoomBy(f) { const r = this.stage.getBoundingClientRect(); this.zoomAt(this.k * f, r.width / 2, r.height / 2); }
+  resetView() { this.k = 1; this.x = 0; this.y = 0; this.applyView(); }
 
   /* ---------- العرض ---------- */
   schedule() { if (this.raf) return; this.raf = requestAnimationFrame(() => { this.raf = 0; this.compose(); }); }
@@ -104,11 +124,11 @@ class IrtaqyBoard {
   undo() { this.cur = null; this.page.strokes.pop(); this.redraw(); this.emit({ t: "undo" }); }
   go(i) {
     if (i < 0 || i >= this.pages.length || i === this.pi) return;
-    this.pi = i; this.cur = null; this.loadImg(this.page); this.redraw(); this.onChange(); this.emit({ t: "page", i });
+    this.pi = i; this.cur = null; this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); this.emit({ t: "page", i });
   }
   addPage() {
     this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null;
-    this.redraw(); this.onChange(); this.emit({ t: "addpage" });
+    this.resetView(); this.redraw(); this.onChange(); this.emit({ t: "addpage" });
   }
   setBg(data) {
     const p = this.page; p.bg = data || null; p.img = null; this.loadImg(p); this.compose(); this.onChange();
@@ -137,36 +157,66 @@ class IrtaqyBoard {
         case "e": this.end(); break;
         case "clear": this.page.strokes = []; this.cur = null; this.redraw(); break;
         case "undo": this.cur = null; this.page.strokes.pop(); this.redraw(); break;
-        case "page": if (m.i >= 0 && m.i < this.pages.length) { this.pi = m.i; this.cur = null; this.loadImg(this.page); this.redraw(); this.onChange(); } break;
-        case "addpage": this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.redraw(); this.onChange(); break;
+        case "page": if (m.i >= 0 && m.i < this.pages.length) { this.pi = m.i; this.cur = null; this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); } break;
+        case "addpage": this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.resetView(); this.redraw(); this.onChange(); break;
         case "bg": { const p = this.pages[m.i]; if (!p) break; p.bg = m.data || null; p.img = null; if (m.i === this.pi) { this.loadImg(p); this.compose(); } this.onChange(); break; }
       }
     } catch (e) { /* تجاهل الرسائل التالفة */ }
   }
 
   bind() {
-    const cv = this.cv; let drawing = false;
+    const cv = this.cv, st = this.stage;
+    let drawing = false, panning = false, pid = null, g = null;
     const pt = (e) => {
       const r = cv.getBoundingClientRect(), cl = (v) => Math.min(1, Math.max(0, v));
       return [+cl((e.clientX - r.left) / r.width).toFixed(4), +cl((e.clientY - r.top) / r.height).toFixed(4)];
     };
+    const rel = (e) => { const r = st.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const two = () => { const [a, b] = [...this.ptrs.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2 }; };
+    const cancelStroke = () => {
+      if (!drawing) return; drawing = false; this.flush(); this.end();
+      this.page.strokes.pop(); this.redraw(); this.emit({ t: "undo" });
+    };
     cv.addEventListener("pointerdown", (e) => {
       if (e.button > 0) return;
-      if (this.penOnly && e.pointerType === "touch") return;
-      e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true;
+      if (this.editable && this.penOnly && e.pointerType === "touch") return;
+      e.preventDefault(); cv.setPointerCapture(e.pointerId);
+      this.ptrs.set(e.pointerId, rel(e));
+      if (this.ptrs.size === 2) { cancelStroke(); panning = false; const t = two(); g = { d: t.d, px: (t.cx - this.x) / this.k, py: (t.cy - this.y) / this.k, k: this.k }; return; }
+      if (this.ptrs.size > 2) return;
+      if (!this.editable || this.panMode) { panning = true; pid = e.pointerId; return; }
+      drawing = true;
       const [x, y] = pt(e);
       this.begin(this.color, this.width, x, y);
       this.emit({ t: "b", c: this.color, w: this.width, x, y });
     });
     cv.addEventListener("pointermove", (e) => {
-      if (!drawing) return; e.preventDefault();
-      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-      const pts = (evs.length ? evs : [e]).map(pt);
-      this.extend(pts); this.pending.push(...pts);
-      if (!this.timer) this.timer = setTimeout(() => this.flush(), 40);
+      if (!this.ptrs.has(e.pointerId)) return;
+      e.preventDefault();
+      const prev = this.ptrs.get(e.pointerId), cur = rel(e); this.ptrs.set(e.pointerId, cur);
+      if (this.ptrs.size === 2 && g) {
+        const t = two(); this.k = Math.min(5, Math.max(1, g.k * t.d / g.d));
+        this.x = t.cx - g.px * this.k; this.y = t.cy - g.py * this.k; this.applyView(); return;
+      }
+      if (panning && e.pointerId === pid) { this.x += cur[0] - prev[0]; this.y += cur[1] - prev[1]; this.applyView(); return; }
+      if (drawing) {
+        const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+        const pts = (evs.length ? evs : [e]).map(pt);
+        this.extend(pts); this.pending.push(...pts);
+        if (!this.timer) this.timer = setTimeout(() => this.flush(), 40);
+      }
     });
-    const up = () => { if (!drawing) return; drawing = false; this.flush(); this.end(); this.emit({ t: "e" }); };
+    const up = (e) => {
+      this.ptrs.delete(e.pointerId);
+      if (this.ptrs.size < 2) g = null;
+      if (panning && e.pointerId === pid) panning = false;
+      if (drawing) { drawing = false; this.flush(); this.end(); this.emit({ t: "e" }); }
+    };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+    st.addEventListener("wheel", (e) => {
+      e.preventDefault(); const r = st.getBoundingClientRect();
+      this.zoomAt(this.k * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
   }
 }
 window.IrtaqyBoard = IrtaqyBoard;

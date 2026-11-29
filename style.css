@@ -72,7 +72,7 @@ summary{cursor:pointer;padding:14px 18px;font-weight:700;font-size:1.1rem}
 @media(min-width:960px){.layout{grid-template-columns:1fr 340px;align-items:start}}
 .stage{position:relative;background:#fff;border:2px solid var(--ink);border-radius:var(--r);overflow:hidden;aspect-ratio:16/9;width:100%}
 .stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
-body[data-role="student"] .stage canvas{cursor:default;touch-action:auto}
+body[data-role="student"] .stage canvas{cursor:default}
 .pip{position:absolute;inset-block-end:8px;inset-inline-start:8px;width:26%;max-width:240px;aspect-ratio:4/3;background:#000;
   border-radius:10px;overflow:hidden;border:2px solid #fff;box-shadow:0 2px 10px #0006;cursor:pointer;transition:width .2s}
 .pip.big{width:56%;max-width:520px}
@@ -144,3 +144,12 @@ body:not([data-role="teacher"]):not([data-role="student"]) .teacher-only{display
 .found{border:1.5px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;margin-top:8px}
 .pay{background:#FFF6DC;border-radius:9px;padding:8px 10px;margin:0;font-weight:600}
 .btn.ghost-d{background:transparent;border:1.5px solid var(--line);color:var(--red)}
+
+.zoomctl{position:absolute;inset-block-end:8px;inset-inline-end:8px;display:flex;flex-direction:column;gap:6px}
+.zoomctl button{width:36px;height:36px;border:0;border-radius:9px;background:#0E2A33CC;color:#fff;font-size:1.2rem;cursor:pointer}
+.floats{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.fl{position:absolute;bottom:8%;font-size:2.2rem;animation:flup 2.2s ease-out forwards}
+@keyframes flup{0%{transform:translateY(0) scale(.5);opacity:0}15%{opacity:1;transform:translateY(-12px) scale(1.25)}100%{transform:translateY(-230px) scale(1);opacity:0}}
+.reacts{display:flex;gap:6px}
+.rx{width:46px;height:46px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-size:1.4rem;cursor:pointer}
+.rx:active{transform:scale(.92);background:#FFF6DC}
