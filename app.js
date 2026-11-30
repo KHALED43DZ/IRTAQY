@@ -104,10 +104,7 @@
   function updatePageUI() {
     const b = S.board; if (!b) return;
     $("#pageChip").textContent = (b.pi + 1) + "/" + b.pages.length;
-    if (S.role === "teacher") {
-      $("#btnPrev").disabled = b.pi === 0; $("#btnNext").disabled = b.pi >= b.pages.length - 1;
-      $("#btnNoBg").hidden = !b.page.bg;
-    }
+    if (T.pop === "pages") refreshPop();
   }
   function pickImage(file) {
     if (!file) return;
@@ -135,46 +132,184 @@
     });
   }
 
-  /* ---------- أدوات السبورة (الأستاذ) ---------- */
-  function initTools() {
-    const tb = $("#toolbar"); let color = "#111827", width = 14, eraser = false;
-    const apply = () => S.board.setTool(eraser ? "erase" : color, eraser ? 60 : width);
-    const mark = () => {
-      tb.querySelectorAll("[data-c]").forEach((b) => b.classList.toggle("sel", !eraser && b.dataset.c === color));
-      tb.querySelectorAll("[data-w]").forEach((b) => b.classList.toggle("sel", !eraser && +b.dataset.w === width));
-      $("#btnEraser").classList.toggle("sel", eraser);
-    };
-    tb.querySelectorAll("[data-c]").forEach((b) => (b.onclick = () => { color = b.dataset.c; eraser = false; mark(); apply(); }));
-    tb.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { width = +b.dataset.w; eraser = false; mark(); apply(); }));
-    $("#btnEraser").onclick = () => { eraser = !eraser; mark(); apply(); };
-    $("#btnUndo").onclick = () => S.board.undo();
-    $("#btnClear").onclick = () => { if (confirm("مسح رسم هذه الصفحة؟")) S.board.clear(); };
-    $("#btnPrev").onclick = () => S.board.go(S.board.pi - 1);
-    $("#btnNext").onclick = () => S.board.go(S.board.pi + 1);
-    $("#btnAddPage").onclick = () => { S.board.addPage(); toast("صفحة جديدة"); };
-    $("#btnBg").onclick = () => $("#bgFile").click();
-    $("#bgFile").onchange = (e) => { pickImage(e.target.files[0]); e.target.value = ""; };
-    $("#btnNoBg").onclick = () => S.board.setBg(null);
-    $("#btnPan").onclick = () => { const on = !S.board.panMode; S.board.setPanMode(on); $("#btnPan").classList.toggle("sel", on); toast(on ? "الإصبع الواحد يحرك السبورة" : "الإصبع الواحد يرسم"); };
-    $("#btnPen").onclick = () => { const on = !S.board.penOnly; S.board.setPenOnly(on); $("#btnPen").classList.toggle("sel", on); toast(on ? "الرسم بالقلم فقط، واللمس للتمرير" : "الرسم باللمس مفعّل"); };
-    mark(); apply();
+  /* ---------- شريط الأدوات والقوائم المنبثقة ---------- */
+  const IC = {
+    pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
+    eraser: '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>',
+    undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 015.5 5.5v0a5.5 5.5 0 01-5.5 5.5H11"/>',
+    redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 004 14.5v0A5.5 5.5 0 009.5 20H13"/>',
+    size: '<path d="M4 6h16" stroke-width="1.5"/><path d="M4 12h16" stroke-width="3"/><path d="M4 19h16" stroke-width="5"/>',
+    zoom: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6M8 11h6"/>',
+    pages: '<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/>',
+    smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/>',
+    more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    expand: '<path d="M8 3H5a2 2 0 00-2 2v3M21 8V5a2 2 0 00-2-2h-3M3 16v3a2 2 0 002 2h3M16 21h3a2 2 0 002-2v-3"/>',
+    x: '<path d="M18 6 6 18M6 6l12 12"/>',
+    mic: '<path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v3"/>',
+    chat: '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>',
+    save: '<path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    users: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/>'
+  };
+  const svg = (n) => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + "</svg>";
+  const T = { color: "#111827", width: 14, eraser: false, pop: null };
+  const COLORS = ["#111827", "#DC2626", "#2563EB", "#16A34A", "#EA580C", "#7C3AED", "#EAB308", "#0891B2"];
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const isFull = () => $("#layout").classList.contains("full");
+  const isVertical = () => isFull() && window.matchMedia("(orientation: landscape)").matches;
+  const micOn = () => !!(S.local && S.local.getAudioTracks().length && S.local.getAudioTracks()[0].enabled);
+  const camOn = () => !!(S.local && S.local.getVideoTracks().length && S.local.getVideoTracks()[0].enabled);
+  function applyTool() { if (S.board) S.board.setTool(T.eraser ? "erase" : T.color, T.eraser ? Math.max(34, T.width * 3) : T.width); }
+  function ib(icon, label, fn, o = {}) {
+    const b = h("button", { class: "ib" + (o.on ? " on" : "") + (o.bad ? " bad" : ""), title: label, "aria-label": label });
+    b.innerHTML = o.html || svg(icon);
+    if (o.pop) b.dataset.pop = o.pop;
+    b.addEventListener("click", () => fn(b));
+    return b;
   }
+  function toggleTrack(kind) {
+    if (!S.local) return;
+    const tr = kind === "audio" ? S.local.getAudioTracks() : S.local.getVideoTracks();
+    if (!tr.length) return toast("غير متاح");
+    const v = !tr[0].enabled; tr.forEach((t) => (t.enabled = v)); renderBar();
+  }
+  function toggleHand() {
+    S.hand = !S.hand; try { S.conn.send({ t: "hand", on: S.hand }); } catch (e) {}
+    renderBar(); toast(S.hand ? "رفعت يدك ✋" : "أنزلت يدك");
+  }
+  function toggleSide(t) {
+    closePop(); const L = $("#layout");
+    if (isFull()) { const open = L.classList.contains("chat") && tab === t; L.classList.toggle("chat", !open); setTab(t); }
+    else { setTab(t); $(".side").scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+  }
+  function renderBar() {
+    const bar = $("#tools"); if (!bar || !S.board) return; bar.replaceChildren();
+    const B = S.board, items = [];
+    const fsb = ib(isFull() ? "x" : "expand", isFull() ? "خروج من ملء الشاشة" : "ملء الشاشة", toggleFs);
+    if (S.role === "teacher") {
+      const hasMic = S.local && S.local.getAudioTracks().length;
+      items.push(
+        ib("pen", "قلم", () => { T.eraser = false; applyTool(); renderBar(); }, { on: !T.eraser }),
+        ib("", "اللون", (b) => openPop("color", b), { pop: "color", html: '<span class="dot" style="background:' + T.color + '"></span>' }),
+        ib("size", "سمك الخط", (b) => openPop("size", b), { pop: "size" }),
+        ib("eraser", "ممحاة", () => { T.eraser = !T.eraser; applyTool(); renderBar(); }, { on: T.eraser }),
+        ib("undo", "تراجع", () => B.undo()),
+        ib("redo", "إعادة", () => B.redo()),
+        ib("zoom", "تكبير وتحريك", (b) => openPop("zoom", b), { pop: "zoom", on: B.panMode || B.vk > 1 }),
+        ib("pages", "صفحات وصورة خلفية", (b) => openPop("pages", b), { pop: "pages" }),
+        ib("smile", "تشجيع", (b) => openPop("react", b), { pop: "react" }),
+        hasMic && ib("mic", micOn() ? "إيقاف المايك" : "تشغيل المايك", () => toggleTrack("audio"), { on: micOn(), bad: !micOn() }),
+        ib("users", "التلاميذ والدردشة", () => toggleSide("people")),
+        ib("more", "المزيد", (b) => openPop("more", b), { pop: "more" }),
+        fsb);
+    } else {
+      items.push(
+        ib("", "رفع اليد", toggleHand, { html: "✋", on: S.hand }),
+        S.perm && S.perm.mic && ib("mic", micOn() ? "إيقاف مايكي" : "تشغيل مايكي", () => toggleTrack("audio"), { on: micOn(), bad: !micOn() }),
+        ib("chat", "الدردشة", () => toggleSide("chat")),
+        ib("zoom", B.ignoreView ? "اتباع عرض الأستاذ" : "عرض كامل", () => { B.setIgnoreView(!B.ignoreView); renderBar(); toast(B.ignoreView ? "عرض كامل: بدون تكبير" : "تتبع عرض الأستاذ"); }, { on: B.ignoreView }),
+        ib("save", "حفظ كصورة", saveImage),
+        fsb);
+    }
+    items.filter(Boolean).forEach((x) => bar.append(x));
+  }
+  /* ----- القوائم المنبثقة ----- */
+  function closePop() { const p = $("#pop"); if (!p) return; p.hidden = true; p.replaceChildren(); T.pop = null; }
+  function openPop(name) { if (T.pop === name) return closePop(); T.pop = name; refreshPop(); }
+  function refreshPop() {
+    if (!T.pop) return; const p = $("#pop"); p.replaceChildren(); buildPop(T.pop, p); p.hidden = false; placePop();
+  }
+  function placePop() {
+    const btn = document.querySelector('#tools [data-pop="' + T.pop + '"]'), p = $("#pop"); if (!btn) return;
+    const r = btn.getBoundingClientRect(), L = $("#layout").getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+    let left, top;
+    if (isVertical()) { left = r.left - L.left - pw - 8; top = r.top - L.top + r.height / 2 - ph / 2; }
+    else { top = r.top - L.top - ph - 8; left = r.left - L.left + r.width / 2 - pw / 2; }
+    p.style.left = clamp(left, 4, Math.max(4, L.width - pw - 4)) + "px"; p.style.top = clamp(top, 4, Math.max(4, L.height - ph - 4)) + "px";
+  }
+  function prow(label, fn, o = {}) {
+    const b = h("button", { class: "pbtn" + (o.on ? " on" : "") + (o.red ? " red" : "") }); b.textContent = label;
+    if (o.dis) b.disabled = true; b.addEventListener("click", fn); return b;
+  }
+  function buildPop(name, p) {
+    const B = S.board;
+    if (name === "color") {
+      const g = h("div", { class: "swgrid" });
+      COLORS.forEach((c) => {
+        const b = h("button", { class: "sw" + (!T.eraser && T.color === c ? " sel" : ""), "aria-label": c, style: "--c:" + c });
+        b.onclick = () => { T.color = c; T.eraser = false; applyTool(); renderBar(); closePop(); }; g.append(b);
+      });
+      p.append(g, h("label", { class: "cust" }, "لون آخر", h("input", { type: "color", value: T.color, oninput: (e) => { T.color = e.target.value; T.eraser = false; applyTool(); renderBar(); } })));
+    } else if (name === "size") {
+      const dot = h("i"), lab = h("b", { class: "sz" });
+      const upd = () => { const d = Math.max(3, T.width * 0.8); dot.style.width = dot.style.height = d + "px"; dot.style.background = T.eraser ? "#999" : T.color; lab.textContent = T.width; };
+      p.append(h("div", { class: "prev" }, dot), h("div", { class: "prow" }, h("input", { type: "range", min: 2, max: 60, value: T.width, oninput: (e) => { T.width = +e.target.value; applyTool(); upd(); } }), lab));
+      upd();
+    } else if (name === "zoom") {
+      p.append(h("div", { class: "prow" }, prow("−", () => B.zoomBy(1 / 1.4)), h("b", { class: "sz" }, "×" + B.vk.toFixed(1)), prow("＋", () => B.zoomBy(1.4))),
+        prow("↺ العرض الأصلي", () => B.resetView()),
+        prow("✋ تحريك بإصبع واحد", () => { B.setPanMode(!B.panMode); refreshPop(); renderBar(); }, { on: B.panMode }),
+        h("p", { class: "note" }, "التلاميذ يشاهدون ما تكبّره مباشرة."));
+    } else if (name === "pages") {
+      [h("div", { class: "prow" }, prow("السابقة", () => B.go(B.pi - 1), { dis: B.pi === 0 }), h("b", { class: "sz" }, (B.pi + 1) + "/" + B.pages.length), prow("التالية", () => B.go(B.pi + 1), { dis: B.pi >= B.pages.length - 1 })),
+        prow("＋ صفحة جديدة", () => B.addPage()),
+        prow("🖼 صورة خلفية", () => $("#bgFile").click()),
+        B.page.bg && prow("إزالة الخلفية", () => B.setBg(null))].filter(Boolean).forEach((x) => p.append(x));
+    } else if (name === "react") {
+      p.append(h("div", { class: "prow" }, ...REACTS.map((e) => { const b = h("button", { class: "rx" }); b.textContent = e; b.onclick = () => { showReact(e); broadcast({ t: "react", e }); }; return b; })));
+    } else if (name === "more") {
+      const hasV = S.local && S.local.getVideoTracks().length;
+      [prow(B.penOnly ? "✍ قلم فقط: مفعّل" : "✍ قلم فقط (يتجاهل اللمس)", () => { B.setPenOnly(!B.penOnly); refreshPop(); }, { on: B.penOnly }),
+        hasV && prow(camOn() ? "📷 الكاميرا تعمل" : "🚫 الكاميرا متوقفة", () => { toggleTrack("video"); refreshPop(); }),
+        hasV && prow("🔄 قلب الكاميرا", flipCamera),
+        prow("📤 دعوة التلاميذ", invite), prow("💾 حفظ الصفحة كصورة", saveImage),
+        prow("🗑 مسح رسم الصفحة", () => { if (confirm("مسح رسم هذه الصفحة؟")) { B.clear(); closePop(); } }, { red: true })].filter(Boolean).forEach((x) => p.append(x));
+    }
+  }
+  document.addEventListener("pointerdown", (e) => { if (T.pop && !e.target.closest("#pop") && !e.target.closest("#tools")) closePop(); });
+
+  /* ----- ملء الشاشة (أفقي تلقائياً) ----- */
+  function fitStage() {
+    const st = $("#stage");
+    if (!isFull()) { st.style.width = ""; st.style.height = ""; return; }
+    const b = $("#stagebox").getBoundingClientRect(), w = Math.min(b.width, b.height * 16 / 9);
+    st.style.width = w + "px"; st.style.height = (w * 9 / 16) + "px";
+    if (S.board) S.board.applyView();
+  }
+  async function toggleFs() {
+    if (isFull()) return exitFs();
+    const L = $("#layout"); closePop();
+    L.classList.add("full"); document.body.classList.add("nofs-scroll");
+    try {
+      if (L.requestFullscreen) { await L.requestFullscreen({ navigationUI: "hide" }); S.realFs = true; }
+      else if (L.webkitRequestFullscreen) { L.webkitRequestFullscreen(); S.realFs = true; }
+    } catch (e) {}
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock("landscape"); } catch (e) {}
+    if (!S.realFs && window.innerHeight > window.innerWidth) toast("أدر هاتفك أفقياً لعرض أفضل");
+    renderBar(); setTimeout(fitStage, 150);
+  }
+  function exitFs() {
+    const L = $("#layout"); L.classList.remove("full", "chat"); document.body.classList.remove("nofs-scroll"); closePop();
+    try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch (e) {}
+    try { screen.orientation && screen.orientation.unlock && screen.orientation.unlock(); } catch (e) {}
+    S.realFs = false; fitStage(); renderBar();
+  }
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && isFull() && S.realFs) exitFs(); else setTimeout(fitStage, 150); });
+  const relayout = () => { fitStage(); if (S.board) S.board.applyView(); if (T.pop) refreshPop(); };
+  window.addEventListener("resize", relayout); window.addEventListener("orientationchange", () => setTimeout(relayout, 250));
 
   function enterRoom() {
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
-    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => broadcast(m), onChange: updatePageUI, onView: () => { $("#zReset").hidden = !S.board || S.board.k === 1; } });
+    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => broadcast(m), onChange: updatePageUI, onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
-      initTools(); setTab("people");
+      applyTool(); setTab("people");
       const v = $("#mainVideo"); v.muted = true;
       if (S.local && S.local.getTracks().length) { v.srcObject = S.local; safePlay(v); }
       $("#pip").classList.toggle("novid", !(S.local && S.local.getVideoTracks().length));
       $("#pipLabel").textContent = "أنت";
-      if (!S.local) { $("#btnMic").disabled = true; $("#btnCam").disabled = true; }
-      if (!S.local || !S.local.getVideoTracks().length) $("#btnFlip").hidden = true;
       sys("الحصة جاهزة. شارك الرمز " + S.code + " مع تلاميذك.");
     } else { setTab("chat"); }
-    updatePageUI(); renderPeople(); keepAwake(); window.scrollTo(0, 0);
+    updatePageUI(); renderBar(); renderPeople(); keepAwake(); window.scrollTo(0, 0);
   }
 
   /* ---------- قائمة التلاميذ ---------- */
@@ -358,7 +493,7 @@
     clearInterval(S.pingT); setStatus("bad"); $("#rtt").textContent = "";
     if (S.board && S.attempts < 4) {
       S.attempts++; toast("انقطع الاتصال، جارٍ إعادة المحاولة…");
-      clearTiles(); stopLocal(); $("#btnSelfMic").hidden = true; $("#permNote").hidden = true;
+      clearTiles(); stopLocal(); S.perm = null; $("#permNote").hidden = true; renderBar();
       setTimeout(() => { if (!S.ended) connectStudent(true); }, 1500 * S.attempts);
     } else if (!S.board) { fail("تعذر الاتصال بالحصة."); }
     else if (confirm("تعذرت إعادة الاتصال بالأستاذ. هل تريد المحاولة مجدداً؟")) { S.attempts = 0; connectStudent(true); }
@@ -371,14 +506,14 @@
         S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id);
         if (!S.board) enterRoom();
         S.board.load(m.state); setStatus("ok"); renderPeople();
-        S.hand = false; $("#btnHand").textContent = "✋ رفع اليد";
+        S.hand = false; renderBar();
         sys("انضممت إلى حصة " + (m.teacher || "الأستاذ"));
         break;
       case "pong": {
         const ms = Date.now() - m.ts; $("#rtt").textContent = ms + "ms";
         setStatus(ms < 700 ? "ok" : "warn"); break;
       }
-      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg":
+      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view":
         S.board && S.board.apply(m); break;
       case "roster":
         S.roster = (m.list || []).filter((r) => r.id !== S.peer.id);
@@ -399,16 +534,15 @@
   }
   async function applyPerm(mic, cam) {
     stopLocal();
-    S.hand = false; $("#btnHand").textContent = "✋ رفع اليد";
-    if (!mic && !cam) { $("#btnSelfMic").hidden = true; $("#permNote").hidden = true; toast("تم إلغاء إذن المشاركة"); return; }
+    S.hand = false; renderBar();
+    if (!mic && !cam) { S.perm = null; $("#permNote").hidden = true; renderBar(); toast("تم إلغاء إذن المشاركة"); return; }
     try {
       S.local = await navigator.mediaDevices.getUserMedia({
         audio: mic ? AUDIO : false,
         video: cam ? { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 12 }, facingMode: "user" } : false });
     } catch (e) { toast("تعذر تشغيل المايك أو الكاميرا. تحقق من أذونات المتصفح."); return; }
     $("#permNote").textContent = "سمح لك الأستاذ بالمشاركة" + (mic ? " 🎤" : "") + (cam ? " 📷" : "");
-    $("#permNote").hidden = false; $("#btnSelfMic").hidden = !mic;
-    $("#btnSelfMic").textContent = "🎤 مايكي يعمل"; $("#btnSelfMic").classList.remove("off");
+    $("#permNote").hidden = false; S.perm = { mic, cam }; renderBar();
     callPeers(true);
   }
   function callPeers(fresh) {
@@ -435,43 +569,22 @@
       }, i * 140);
     }
   }
-  document.querySelectorAll(".rx").forEach((b) => (b.onclick = () => { const e = b.dataset.e; showReact(e); broadcast({ t: "react", e }); }));
-  $("#zIn").onclick = () => S.board && S.board.zoomBy(1.4);
-  $("#zOut").onclick = () => S.board && S.board.zoomBy(1 / 1.4);
-  $("#zReset").onclick = () => S.board && S.board.resetView();
-  window.addEventListener("resize", () => S.board && S.board.resetView());
 
   /* ---------- ربط الأزرار ---------- */
-  function toggleTrack(kind, btn, on, off) {
-    if (!S.local) return;
-    const tr = kind === "audio" ? S.local.getAudioTracks() : S.local.getVideoTracks();
-    if (!tr.length) return toast("غير متاح");
-    const v = !tr[0].enabled; tr.forEach((t) => (t.enabled = v));
-    btn.textContent = v ? on : off; btn.classList.toggle("off", !v);
-  }
   $("#btnTeacher").onclick = startTeacher;
-    $("#btnMic").onclick = () => toggleTrack("audio", $("#btnMic"), "🎤 المايك يعمل", "🔇 المايك متوقف");
-  $("#btnCam").onclick = () => toggleTrack("video", $("#btnCam"), "📷 الكاميرا تعمل", "🚫 الكاميرا متوقفة");
-  $("#btnSelfMic").onclick = () => toggleTrack("audio", $("#btnSelfMic"), "🎤 مايكي يعمل", "🔇 مايكي متوقف");
-  $("#btnFlip").onclick = flipCamera;
-  $("#btnSave").onclick = saveImage;
-  $("#btnHand").onclick = () => {
-    S.hand = !S.hand; $("#btnHand").textContent = S.hand ? "✋ إنزال اليد" : "✋ رفع اليد";
-    try { S.conn.send({ t: "hand", on: S.hand }); } catch (e) {}
-  };
-  $("#btnInvite").onclick = async () => {
+    $("#bgFile").onchange = (e) => { pickImage(e.target.files[0]); e.target.value = ""; };
+  async function invite() {
     const url = location.origin + location.pathname + "?room=" + S.code;
     const text = "انضم إلى حصتي على إرتقِ. الرمز: " + S.code + "\n" + url;
     try { if (navigator.share) { await navigator.share({ title: "إرتقِ", text }); return; } } catch (e) { return; }
     try { await navigator.clipboard.writeText(text); toast("تم نسخ رابط الدعوة"); } catch (e) { prompt("انسخ الدعوة:", text); }
-  };
+  }
   $("#codeChip").onclick = async () => { try { await navigator.clipboard.writeText(S.code); toast("تم نسخ الرمز"); } catch (e) { toast("الرمز: " + S.code); } };
   $("#btnEnd").onclick = () => {
     if (!confirm("إنهاء الحصة لجميع التلاميذ؟ تأكد من حفظ السبورة أولاً.")) return;
     broadcast({ t: "end" }); setTimeout(() => cleanup(), 400);
   };
   $("#btnLeave").onclick = () => { if (confirm("مغادرة الحصة؟")) { S.ended = true; cleanup(); } };
-  $("#btnFull").onclick = () => { const s = $("#stage"); try { document.fullscreenElement ? document.exitFullscreen() : s.requestFullscreen(); } catch (e) {} };
   $("#pip").onclick = () => $("#pip").classList.toggle("big");
   $("#tapPlay").onclick = () => { document.querySelectorAll("#room video").forEach((v) => v.play().catch(() => {})); $("#tapPlay").hidden = true; };
   document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
