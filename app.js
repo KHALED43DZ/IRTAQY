@@ -148,6 +148,10 @@
     mic: '<path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v3"/>',
     chat: '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>',
     save: '<path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    hand: '<path d="M18 11V6a2 2 0 00-2-2 2 2 0 00-2 2"/><path d="M14 10V4a2 2 0 00-2-2 2 2 0 00-2 2v2"/><path d="M10 10.5V6a2 2 0 00-2-2 2 2 0 00-2 2v8"/><path d="M18 8a2 2 0 114 0v6a8 8 0 01-8 8h-2c-2.8 0-4.5-.86-6-2.34l-3.6-3.6a2 2 0 012.83-2.82L7 15"/>',
+    stick: '<path d="M5 19 18 6" stroke-width="4.5"/><path d="M18 6l2-2" stroke-width="2"/>',
+    prev: '<path d="m9 18 6-6-6-6"/>',
+    next: '<path d="m15 18-6-6 6-6"/>',
     users: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/>'
   };
   const svg = (n) => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + "</svg>";
@@ -163,6 +167,7 @@
     const b = h("button", { class: "ib" + (o.on ? " on" : "") + (o.bad ? " bad" : ""), title: label, "aria-label": label });
     b.innerHTML = o.html || svg(icon);
     if (o.pop) b.dataset.pop = o.pop;
+    if (o.dis) b.disabled = true;
     b.addEventListener("click", () => fn(b));
     return b;
   }
@@ -183,18 +188,24 @@
   }
   function renderBar() {
     const bar = $("#tools"); if (!bar || !S.board) return; bar.replaceChildren();
-    const B = S.board, items = [];
+    const B = S.board, row1 = [], row2 = [];
     const fsb = ib(isFull() ? "x" : "expand", isFull() ? "خروج من ملء الشاشة" : "ملء الشاشة", toggleFs);
+    const grp = (...btns) => h("div", { class: "tgrp" }, ...btns);
     if (S.role === "teacher") {
       const hasMic = S.local && S.local.getAudioTracks().length;
-      items.push(
-        ib("pen", "قلم", () => { T.eraser = false; applyTool(); renderBar(); }, { on: !T.eraser }),
+      row1.push(
+        grp(ib("pen", "قلم للكتابة", () => { T.eraser = false; applyTool(); B.setMode("draw"); renderBar(); }, { on: B.mode === "draw" && !T.eraser }),
+          ib("hand", "تحريك السبورة فقط", () => { B.setMode("pan"); renderBar(); }, { on: B.mode === "pan" }),
+          ib("stick", "العصا", () => { B.setMode("stick"); renderBar(); }, { on: B.mode === "stick" })),
+        grp(ib("prev", "الصفحة السابقة", () => B.go(B.pi - 1), { dis: B.pi === 0 }),
+          ib("next", "الصفحة التالية", () => B.go(B.pi + 1), { dis: B.pi >= B.pages.length - 1 })));
+      row2.push(
         ib("", "اللون", (b) => openPop("color", b), { pop: "color", html: '<span class="dot" style="background:' + T.color + '"></span>' }),
         ib("size", "سمك الخط", (b) => openPop("size", b), { pop: "size" }),
-        ib("eraser", "ممحاة", () => { T.eraser = !T.eraser; applyTool(); renderBar(); }, { on: T.eraser }),
+        ib("eraser", "ممحاة", () => { T.eraser = !T.eraser; if (T.eraser) B.setMode("draw"); applyTool(); renderBar(); }, { on: B.mode === "draw" && T.eraser }),
         ib("undo", "تراجع", () => B.undo()),
         ib("redo", "إعادة", () => B.redo()),
-        ib("zoom", "تكبير وتحريك", (b) => openPop("zoom", b), { pop: "zoom", on: B.panMode || B.vk > 1 }),
+        ib("zoom", "تكبير وتحريك", (b) => openPop("zoom", b), { pop: "zoom", on: B.vk > 1 }),
         ib("pages", "صفحات وصورة خلفية", (b) => openPop("pages", b), { pop: "pages" }),
         ib("smile", "تشجيع", (b) => openPop("react", b), { pop: "react" }),
         hasMic && ib("mic", micOn() ? "إيقاف المايك" : "تشغيل المايك", () => toggleTrack("audio"), { on: micOn(), bad: !micOn() }),
@@ -202,7 +213,7 @@
         ib("more", "المزيد", (b) => openPop("more", b), { pop: "more" }),
         fsb);
     } else {
-      items.push(
+      row2.push(
         ib("", "رفع اليد", toggleHand, { html: "✋", on: S.hand }),
         S.perm && S.perm.mic && ib("mic", micOn() ? "إيقاف مايكي" : "تشغيل مايكي", () => toggleTrack("audio"), { on: micOn(), bad: !micOn() }),
         ib("chat", "الدردشة", () => toggleSide("chat")),
@@ -210,7 +221,7 @@
         ib("save", "حفظ كصورة", saveImage),
         fsb);
     }
-    items.filter(Boolean).forEach((x) => bar.append(x));
+    [row1, row2].forEach((r) => { const d = h("div", { class: "trow" }); r.filter(Boolean).forEach((x) => d.append(x)); if (d.childElementCount) bar.append(d); });
   }
   /* ----- القوائم المنبثقة ----- */
   function closePop() { const p = $("#pop"); if (!p) return; p.hidden = true; p.replaceChildren(); T.pop = null; }
@@ -236,7 +247,7 @@
       const g = h("div", { class: "swgrid" });
       COLORS.forEach((c) => {
         const b = h("button", { class: "sw" + (!T.eraser && T.color === c ? " sel" : ""), "aria-label": c, style: "--c:" + c });
-        b.onclick = () => { T.color = c; T.eraser = false; applyTool(); renderBar(); closePop(); }; g.append(b);
+        b.onclick = () => { T.color = c; T.eraser = false; B.setMode("draw"); applyTool(); renderBar(); closePop(); }; g.append(b);
       });
       p.append(g, h("label", { class: "cust" }, "لون آخر", h("input", { type: "color", value: T.color, oninput: (e) => { T.color = e.target.value; T.eraser = false; applyTool(); renderBar(); } })));
     } else if (name === "size") {
@@ -247,7 +258,7 @@
     } else if (name === "zoom") {
       p.append(h("div", { class: "prow" }, prow("−", () => B.zoomBy(1 / 1.4)), h("b", { class: "sz" }, "×" + B.vk.toFixed(1)), prow("＋", () => B.zoomBy(1.4))),
         prow("↺ العرض الأصلي", () => B.resetView()),
-        prow("✋ تحريك بإصبع واحد", () => { B.setPanMode(!B.panMode); refreshPop(); renderBar(); }, { on: B.panMode }),
+        prow("✋ وضع التحريك فقط", () => { B.setMode(B.mode === "pan" ? "draw" : "pan"); refreshPop(); renderBar(); }, { on: B.mode === "pan" }),
         h("p", { class: "note" }, "التلاميذ يشاهدون ما تكبّره مباشرة."));
     } else if (name === "pages") {
       [h("div", { class: "prow" }, prow("السابقة", () => B.go(B.pi - 1), { dis: B.pi === 0 }), h("b", { class: "sz" }, (B.pi + 1) + "/" + B.pages.length), prow("التالية", () => B.go(B.pi + 1), { dis: B.pi >= B.pages.length - 1 })),

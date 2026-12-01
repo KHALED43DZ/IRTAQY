@@ -207,3 +207,17 @@ html,body{max-width:100%;overflow-x:hidden}
 .code{min-width:0}
 .layout{padding:8px}
 .layout.full{padding:0}
+
+/* ===== v2.3: سطران للأزرار + العصا ===== */
+.tools{flex-direction:column;align-items:stretch;gap:6px;overflow:visible}
+.trow{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}
+.trow::-webkit-scrollbar{display:none}
+.tgrp{display:flex;gap:4px;padding:3px;border:1.5px solid #3C6F7C;border-radius:14px;flex:none}
+.tgrp .ib{width:40px;height:40px;border-radius:10px}
+.ib:disabled{opacity:.35;cursor:default}
+.stick{position:absolute;left:0;top:0;display:none;pointer-events:none;z-index:6;transform-origin:50% 100%;filter:drop-shadow(2px 3px 3px #0006)}
+@media (orientation:landscape){
+  .layout.full .tools{display:flex;flex-direction:column;grid-template-columns:none;overflow-x:visible;overflow-y:auto;gap:8px}
+  .layout.full .trow{display:grid;grid-template-columns:repeat(2,40px);grid-auto-rows:40px;gap:6px;overflow:visible}
+  .layout.full .tgrp{display:contents}
+}

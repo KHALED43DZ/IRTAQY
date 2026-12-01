@@ -12,8 +12,10 @@ class IrtaqyBoard {
     this.onChange = opts.onChange || function () {};
     this.onView = opts.onView || function () {};
     this.k = 1; this.x = 0; this.y = 0; this.panMode = false; this.ptrs = new Map();
+    this.mode = "draw"; this.st = null; this.sx = 0; this.sy = 0;
     this.vk = 1; this.vox = 0; this.voy = 0; this.ignoreView = false; this.redoStack = []; this.vt = null;
     this.stage = canvas.parentElement; canvas.style.transformOrigin = "0 0";
+    this.stickEl = this.mkStick();
     this.pages = [this.newPage()]; this.pi = 0; this.cur = null;
     this.color = "#111827"; this.width = 14; this.penOnly = false;
     this.pending = []; this.timer = null; this.raf = 0;
@@ -26,7 +28,34 @@ class IrtaqyBoard {
   setPenOnly(v) { this.penOnly = v; this.cv.style.touchAction = v ? "pan-y pinch-zoom" : "none"; }
 
   /* ---------- التكبير والتحريك (يتحكم به الأستاذ ويتبعه التلاميذ) ---------- */
-  setPanMode(v) { this.panMode = v; }
+  setMode(m) { if (this.mode === "stick" && m !== "stick") this.hideStick(); this.mode = m; }
+  /* ---------- العصا (مؤشر الأستاذ) ---------- */
+  mkStick() {
+    if (!this.stage) return null;
+    const d = document.createElement("div"); d.className = "stick";
+    d.innerHTML = '<svg viewBox="0 0 20 200" preserveAspectRatio="none" width="100%" height="100%"><defs><linearGradient id="stkg" x1="0" x2="1"><stop offset="0" stop-color="#8B5A2B"/><stop offset=".45" stop-color="#E0B070"/><stop offset="1" stop-color="#6B4220"/></linearGradient></defs><path d="M7 3Q7 0 10 0Q13 0 13 3L19 195Q19 200 10 200Q1 200 1 195Z" fill="url(#stkg)" stroke="#3b2411" stroke-width="1"/><path d="M7 3Q7 0 10 0Q13 0 13 3L13.3 16H6.7Z" fill="#C8102E"/></svg>';
+    this.stage.append(d); return d;
+  }
+  showStick(nx, ny) {
+    const el = this.stickEl; if (!el || !isFinite(nx) || !isFinite(ny)) return;
+    const cr = this.cv.getBoundingClientRect(), sr = this.stage.getBoundingClientRect();
+    const H = Math.max(90, sr.height * 0.55), W = Math.max(13, H * 0.075);
+    const px = cr.left - sr.left + nx * cr.width;
+    const py = Math.min(cr.top - sr.top + ny * cr.height, sr.height + H * 0.65);   // يبقى الجزء العلوي ظاهراً حتى لو نزل الإصبع تحت الإطار
+    el.style.display = "block"; el.style.width = W + "px"; el.style.height = H + "px";
+    el.style.transform = "translate(" + (px - W / 2) + "px," + (py - H) + "px) rotate(16deg)";
+  }
+  moveStick(e) {
+    const r = this.cv.getBoundingClientRect(), c = (v) => Math.min(2, Math.max(-0.5, v));
+    this.sx = c((e.clientX - r.left) / r.width); this.sy = c((e.clientY - r.top) / r.height);
+    this.showStick(this.sx, this.sy);
+    if (!this.st) this.st = setTimeout(() => { this.st = null; this.emit({ t: "stick", x: +this.sx.toFixed(4), y: +this.sy.toFixed(4) }); }, 40);
+  }
+  hideStick() {
+    if (this.stickEl) this.stickEl.style.display = "none";
+    clearTimeout(this.st); this.st = null;
+    if (this.editable) this.emit({ t: "stick", off: 1 });
+  }
   sz() { const r = this.stage.getBoundingClientRect(); return [r.width || 1, r.height || 1]; }
   applyView() {
     const [w, h] = this.sz(), k = this.ignoreView ? 1 : this.vk;
@@ -178,6 +207,7 @@ class IrtaqyBoard {
         case "clear": this.page.strokes = []; this.cur = null; this.redraw(); break;
         case "undo": this.cur = null; this.page.strokes.pop(); this.redraw(); break;
         case "redo": if (m.s) { this.page.strokes.push(m.s); this.redraw(); } break;
+        case "stick": if (m.off) this.hideStick(); else this.showStick(Number(m.x), Number(m.y)); break;
         case "view": this.applyRemoteView(m.k, m.ox, m.oy); break;
         case "page": if (m.i >= 0 && m.i < this.pages.length) { this.pi = m.i; this.cur = null; this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); } break;
         case "addpage": this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.resetView(); this.redraw(); this.onChange(); break;
@@ -189,7 +219,7 @@ class IrtaqyBoard {
   bind() {
     if (!this.editable) return;               // التلميذ لا يرسم ولا يكبّر: يتبع عرض الأستاذ
     const cv = this.cv, st = this.stage;
-    let drawing = false, panning = false, pid = null, g = null;
+    let drawing = false, panning = false, stickOn = false, pid = null, g = null;
     const pt = (e) => {
       const r = cv.getBoundingClientRect(), cl = (v) => Math.min(1, Math.max(0, v));
       return [+cl((e.clientX - r.left) / r.width).toFixed(4), +cl((e.clientY - r.top) / r.height).toFixed(4)];
@@ -205,9 +235,10 @@ class IrtaqyBoard {
       if (this.penOnly && e.pointerType === "touch") return;
       e.preventDefault(); cv.setPointerCapture(e.pointerId);
       this.ptrs.set(e.pointerId, rel(e));
-      if (this.ptrs.size === 2) { cancelStroke(); panning = false; const t = two(); g = { d: t.d, px: (t.cx - this.x) / this.k, py: (t.cy - this.y) / this.k, k: this.k }; return; }
+      if (this.ptrs.size === 2) { cancelStroke(); panning = false; if (stickOn) { stickOn = false; this.hideStick(); } const t = two(); g = { d: t.d, px: (t.cx - this.x) / this.k, py: (t.cy - this.y) / this.k, k: this.k }; return; }
       if (this.ptrs.size > 2) return;
-      if (this.panMode) { panning = true; pid = e.pointerId; return; }
+      if (this.mode === "stick") { stickOn = true; pid = e.pointerId; this.moveStick(e); return; }
+      if (this.mode === "pan") { panning = true; pid = e.pointerId; return; }
       drawing = true;
       const [x, y] = pt(e);
       this.begin(this.color, this.width, x, y);
@@ -221,6 +252,7 @@ class IrtaqyBoard {
         const t = two(), nk = Math.min(5, Math.max(1, g.k * t.d / g.d));
         this.setView(nk, t.cx - g.px * nk, t.cy - g.py * nk); return;
       }
+      if (stickOn && e.pointerId === pid) { this.moveStick(e); return; }
       if (panning && e.pointerId === pid) { this.setView(this.k, this.x + cur[0] - prev[0], this.y + cur[1] - prev[1]); return; }
       if (drawing) {
         const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -233,6 +265,7 @@ class IrtaqyBoard {
       this.ptrs.delete(e.pointerId);
       if (this.ptrs.size < 2) g = null;
       if (panning && e.pointerId === pid) panning = false;
+      if (stickOn && e.pointerId === pid) { stickOn = false; this.hideStick(); }
       if (drawing) { drawing = false; this.flush(); this.end(); this.emit({ t: "e" }); }
     };
     cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
