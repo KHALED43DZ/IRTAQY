@@ -196,3 +196,14 @@ body:not([data-role="teacher"]):not([data-role="student"]) .teacher-only{display
   .layout.full .ib{width:40px;height:40px}
 }
 body.nofs-scroll{overflow:hidden}
+
+/* ===== v2.2.1: منع اتساع الصفحة عن عرض الشاشة ===== */
+html,body{max-width:100%;overflow-x:hidden}
+.layout{grid-template-columns:minmax(0,1fr)}
+@media(min-width:960px){.layout{grid-template-columns:minmax(0,1fr) 340px}}
+.main,.boardwrap,.stagebox,.tools,.side{min-width:0;max-width:100%}
+.stagebox{grid-template-columns:minmax(0,1fr);width:100%}
+.roombar{min-width:0}
+.code{min-width:0}
+.layout{padding:8px}
+.layout.full{padding:0}
