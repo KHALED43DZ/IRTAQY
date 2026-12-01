@@ -43,7 +43,7 @@ class IrtaqyBoard {
     const px = cr.left - sr.left + nx * cr.width;
     const py = Math.min(cr.top - sr.top + ny * cr.height, sr.height + H * 0.65);   // يبقى الجزء العلوي ظاهراً حتى لو نزل الإصبع تحت الإطار
     el.style.display = "block"; el.style.width = W + "px"; el.style.height = H + "px";
-    el.style.transform = "translate(" + (px - W / 2) + "px," + (py - H) + "px) rotate(16deg)";
+    el.style.transform = "translate(" + (px - W / 2) + "px," + (py - H) + "px) rotate(-16deg)";
   }
   moveStick(e) {
     const r = this.cv.getBoundingClientRect(), c = (v) => Math.min(2, Math.max(-0.5, v));

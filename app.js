@@ -105,6 +105,7 @@
     const b = S.board; if (!b) return;
     $("#pageChip").textContent = (b.pi + 1) + "/" + b.pages.length;
     if (T.pop === "pages") refreshPop();
+    if (S.role === "teacher") renderBar();   // لتحديث تعطيل/تفعيل زرّي السابقة والتالية
   }
   function pickImage(file) {
     if (!file) return;
@@ -524,7 +525,7 @@
         const ms = Date.now() - m.ts; $("#rtt").textContent = ms + "ms";
         setStatus(ms < 700 ? "ok" : "warn"); break;
       }
-      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view":
+      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view": case "stick":
         S.board && S.board.apply(m); break;
       case "roster":
         S.roster = (m.list || []).filter((r) => r.id !== S.peer.id);
