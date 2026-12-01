@@ -310,6 +310,7 @@
   window.addEventListener("resize", relayout); window.addEventListener("orientationchange", () => setTimeout(relayout, 250));
 
   function enterRoom() {
+    if (S.board) return;   // حماية: لا تُنشأ سبورة ثانية فوق الأولى
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
     S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => broadcast(m), onChange: updatePageUI, onView: () => { if (T.pop === "zoom") refreshPop(); } });
@@ -390,7 +391,7 @@
     S.code = S.fixed ? S.fixed.code : genCode();
     const peer = new Peer((S.fixed ? "irtaqy-r-" : C.ID_PREFIX) + S.code, peerOpts());
     S.peer = peer;
-    peer.on("open", () => { setStatus("ok"); enterRoom(); });
+    peer.on("open", () => { setStatus("ok"); if (!S.board) enterRoom(); });
     peer.on("connection", onStudentConn);
     peer.on("call", onIncomingCall);
     peer.on("disconnected", () => { setStatus("bad"); try { peer.reconnect(); } catch (e) {} });
@@ -477,6 +478,7 @@
     const giveUp = (msg) => { if (S.peer !== peer) return; retry ? lost() : fail(msg); };
     const timer = setTimeout(() => { if (!ok) giveUp("تعذر دخول الحصة. تأكد من الرمز ومن أن الأستاذ بدأ الحصة."); }, 20000);
     peer.on("open", () => {
+      if (S.conn && S.conn.open) return;   // إعادة وصل الخادم فقط: الاتصال قائم
       const conn = peer.connect(tid(), { reliable: true });
       S.conn = conn;
       conn.on("open", () => {

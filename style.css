@@ -221,3 +221,6 @@ html,body{max-width:100%;overflow-x:hidden}
   .layout.full .trow{display:grid;grid-template-columns:repeat(2,40px);grid-auto-rows:40px;gap:6px;overflow:visible}
   .layout.full .tgrp{display:contents}
 }
+
+/* v2.3.2: نقل رقم الصفحة إلى الزاوية العليا اليمنى كي لا تغطيه صور المشاركين */
+.pagechip{left:auto!important;right:8px!important;inset-inline-start:auto!important;inset-inline-end:auto!important;top:8px!important;inset-block-start:8px!important}
