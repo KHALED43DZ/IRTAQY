@@ -153,7 +153,6 @@ class IrtaqyBoard {
     const P = s.p.map(([x, y]) => [x * this.W, y * this.H]), n = P.length;
     c.beginPath(); c.arc(P[0][0], P[0][1], s.w / 2, 0, Math.PI * 2); c.fill();
     if (n > 1) { c.beginPath(); c.moveTo(P[0][0], P[0][1]); for (let i = 1; i < n; i++) c.lineTo(P[i][0], P[i][1]); c.stroke(); }
-    this.sLabel(s);
   }
   sBegin(id, name, color, width, x, y) {
     if (!isFinite(x) || !isFinite(y) || this.page.ss.length > 400) return;

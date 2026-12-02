@@ -224,3 +224,8 @@ html,body{max-width:100%;overflow-x:hidden}
 
 /* v2.3.2: نقل رقم الصفحة إلى الزاوية العليا اليمنى كي لا تغطيه صور المشاركين */
 .pagechip{left:auto!important;right:8px!important;inset-inline-start:auto!important;inset-inline-end:auto!important;top:8px!important;inset-block-start:8px!important}
+
+/* v2.4.2: أسماء التلاميذ المسموح لهم بالرسم أعلى السبورة */
+.legend{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:52%;pointer-events:none;z-index:4}
+.legend:empty{display:none}
+.lg{background:#FFFFFFEE;border:1.5px solid #D5DFE2;border-radius:99px;padding:0 10px;font-size:.8rem;white-space:nowrap;box-shadow:0 1px 4px #0003}

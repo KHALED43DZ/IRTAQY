@@ -69,6 +69,14 @@
   function broadcast(m, except) { S.students.forEach((st, id) => { if (id === except) return; try { if (st.conn.open) st.conn.send(m); } catch (e) {} }); }
   const sendT = (m) => { try { S.conn && S.conn.open && S.conn.send(m); } catch (e) {} };
   const SCOL = ["#2563EB", "#16A34A", "#EA580C", "#7C3AED", "#DB2777", "#0891B2", "#CA8A04", "#DC2626"];
+  function renderLegend(list) {
+    const box = $("#legend"); if (!box) return; box.replaceChildren();
+    (list || []).forEach((r) => {
+      const col = /^#[0-9a-fA-F]{6}$/.test(r.color) ? r.color : "#2563EB";
+      box.append(h("span", { class: "lg" }, "✍️ ", h("b", { style: "color:" + col, text: String(r.name || "").slice(0, 30) })));
+    });
+  }
+  const legendFrom = (list) => renderLegend((list || []).filter((r) => r.draw));
   const num = (v) => { v = Number(v); return isFinite(v) ? Math.min(1, Math.max(0, v)) : null; };
 
   /* ---------- مقاطع المشاركين ---------- */
@@ -333,7 +341,7 @@
   function renderPeople() {
     const box = $("#studentList"); box.replaceChildren();
     if (S.role === "teacher") {
-      $("#count").textContent = S.students.size;
+      $("#count").textContent = S.students.size; legendFrom(rosterList());
       if (!S.students.size) { box.append(h("p", { class: "muted", text: "لا يوجد تلاميذ بعد. أرسل لهم رمز الحصة." })); return; }
       [...S.students.entries()].sort((a, b) => b[1].hand - a[1].hand).forEach(([id, st]) => {
         box.append(h("div", { class: "row" + (st.hand ? " hand" : "") },
@@ -349,13 +357,14 @@
       S.roster.forEach((r) => box.append(h("div", { class: "row" }, h("span", { class: "nm", text: r.name }))));
     }
   }
-  function rosterList() { return [...S.students.entries()].map(([id, s]) => ({ id, name: s.name })); }
+  function rosterList() { return [...S.students.entries()].map(([id, s]) => ({ id, name: s.name, draw: !!s.draw, color: s.color })); }
   function broadcastRoster() { broadcast({ t: "roster", list: rosterList() }); }
   function setPerm(id, key) {
     const st = S.students.get(id); if (!st) return;
     st[key] = !st[key]; if (st.mic || st.cam || st.draw) st.hand = false;
     if (key === "draw" && !st.draw && S.board) S.board.sEnd(id);
     try { st.conn.send({ t: "perm", mic: st.mic, cam: st.cam, draw: st.draw, color: st.color }); } catch (e) {}
+    broadcastRoster();
     renderPeople();
   }
   function kick(id) {
@@ -535,7 +544,7 @@
     if (!m || typeof m !== "object") return;
     switch (m.t) {
       case "welcome":
-        S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id);
+        S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id); legendFrom(m.roster);
         if (!S.board) enterRoom();
         S.board.load(m.state); setStatus("ok"); renderPeople();
         S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
@@ -548,7 +557,7 @@
       case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view": case "stick": case "sb": case "sm": case "se": case "sclear":
         S.board && S.board.apply(m); break;
       case "roster":
-        S.roster = (m.list || []).filter((r) => r.id !== S.peer.id);
+        S.roster = (m.list || []).filter((r) => r.id !== S.peer.id); legendFrom(m.list);
         [...S.tiles.keys()].forEach((id) => { if (!S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
       case "react": showReact(m.e); break;
