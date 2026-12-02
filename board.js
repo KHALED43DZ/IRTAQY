@@ -7,6 +7,11 @@ class IrtaqyBoard {
     this.layer = document.createElement("canvas");   // طبقة الرسم (للممحاة الحقيقية)
     this.layer.width = this.W; this.layer.height = this.H;
     this.lctx = this.layer.getContext("2d");
+    this.layer2 = document.createElement("canvas");  // طبقة رسوم التلاميذ (منفصلة عن رسم الأستاذ)
+    this.layer2.width = this.W; this.layer2.height = this.H;
+    this.sctx = this.layer2.getContext("2d");
+    this.scur = new Map(); this.canDraw = false; this.myId = ""; this.myName = ""; this.myColor = "#2563EB";
+    this.spend = []; this.stimer = null;
     this.editable = !!opts.editable;
     this.emit = opts.onEvent || function () {};
     this.onChange = opts.onChange || function () {};
@@ -22,7 +27,7 @@ class IrtaqyBoard {
     this.redraw();
     this.bind();
   }
-  newPage() { return { strokes: [], bg: null, img: null }; }
+  newPage() { return { strokes: [], bg: null, img: null, ss: [] }; }
   get page() { return this.pages[this.pi]; }
   setTool(color, width) { this.color = color; this.width = width; }
   setPenOnly(v) { this.penOnly = v; this.cv.style.touchAction = v ? "pan-y pinch-zoom" : "none"; }
@@ -98,11 +103,13 @@ class IrtaqyBoard {
       ctx.drawImage(im, (this.W - w) / 2, (this.H - h) / 2, w, h);
     }
     ctx.drawImage(this.layer, 0, 0);
+    ctx.drawImage(this.layer2, 0, 0);
   }
   compose() { this.render(this.ctx); }
   redraw() {
-    this.lctx.clearRect(0, 0, this.W, this.H);
+    this.lctx.clearRect(0, 0, this.W, this.H); this.sctx.clearRect(0, 0, this.W, this.H);
     this.page.strokes.forEach((s) => this.drawStroke(s));
+    (this.page.ss || []).forEach((s) => this.sDraw(s));
     this.compose();
   }
   loadImg(p) {
@@ -127,6 +134,67 @@ class IrtaqyBoard {
       for (let i = 1; i < n - 1; i++) c.quadraticCurveTo(P[i][0], P[i][1], (P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2);
       c.lineTo(P[n - 1][0], P[n - 1][1]); c.stroke();
     }
+  }
+
+  /* ---------- رسوم التلاميذ (بإذن الأستاذ) ---------- */
+  sLabel(s) {
+    if (!s.n) return;
+    const c = this.sctx; c.globalCompositeOperation = "source-over"; c.font = "700 44px Cairo, Tahoma, sans-serif";
+    const tw = c.measureText(s.n).width + 24;
+    const x0 = Math.min(Math.max(4, s.p[0][0] * this.W + 14), this.W - tw - 4), y0 = Math.max(4, s.p[0][1] * this.H - 62);
+    c.fillStyle = s.c; c.beginPath();
+    if (c.roundRect) c.roundRect(x0, y0, tw, 52, 12); else c.rect(x0, y0, tw, 52);
+    c.fill(); c.fillStyle = "#fff"; c.textBaseline = "middle"; c.fillText(s.n, x0 + 12, y0 + 27);
+  }
+  sDraw(s) {
+    if (!s || !s.p || !s.p.length) return;
+    const c = this.sctx; c.globalCompositeOperation = "source-over";
+    c.strokeStyle = s.c; c.fillStyle = s.c; c.lineWidth = s.w; c.lineCap = "round"; c.lineJoin = "round";
+    const P = s.p.map(([x, y]) => [x * this.W, y * this.H]), n = P.length;
+    c.beginPath(); c.arc(P[0][0], P[0][1], s.w / 2, 0, Math.PI * 2); c.fill();
+    if (n > 1) { c.beginPath(); c.moveTo(P[0][0], P[0][1]); for (let i = 1; i < n; i++) c.lineTo(P[i][0], P[i][1]); c.stroke(); }
+    this.sLabel(s);
+  }
+  sBegin(id, name, color, width, x, y) {
+    if (!isFinite(x) || !isFinite(y) || this.page.ss.length > 400) return;
+    const col = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#2563EB";
+    const s = { id, n: String(name || "").slice(0, 30), c: col, w: Math.min(24, Math.max(3, width || 10)), p: [[x, y]] };
+    this.scur.set(id, s); this.page.ss.push(s); this.sDraw(s); this.schedule();
+  }
+  sExtend(id, pts) {
+    const s = this.scur.get(id); if (!s || !Array.isArray(pts)) return;
+    const c = this.sctx; c.strokeStyle = s.c; c.lineWidth = s.w; c.lineCap = "round"; c.lineJoin = "round";
+    for (const q of pts) {
+      const x = Number(q && q[0]), y = Number(q && q[1]); if (!isFinite(x) || !isFinite(y) || s.p.length > 3000) continue;
+      const a = s.p[s.p.length - 1]; s.p.push([x, y]);
+      c.beginPath(); c.moveTo(a[0] * this.W, a[1] * this.H); c.lineTo(x * this.W, y * this.H); c.stroke();
+    }
+    this.schedule();
+  }
+  sEnd(id) { this.scur.delete(id); }
+  sClear() { this.page.ss = []; this.scur.clear(); this.redraw(); if (this.editable) this.emit({ t: "sclear" }); }
+  setCanDraw(on, id, name, color) {
+    this.canDraw = !!on; if (id) this.myId = id; if (name) this.myName = name; if (color) this.myColor = color;
+    if (!this.editable) this.cv.style.touchAction = on ? "none" : "auto";
+  }
+  bindStudent() {
+    const cv = this.cv; let drawing = false, flushT = null, pend = [];
+    const pt = (e) => { const r = cv.getBoundingClientRect(), cl = (v) => Math.min(1, Math.max(0, v)); return [+cl((e.clientX - r.left) / r.width).toFixed(4), +cl((e.clientY - r.top) / r.height).toFixed(4)]; };
+    const flush = () => { clearTimeout(flushT); flushT = null; if (pend.length) { this.emit({ t: "sm", p: pend }); pend = []; } };
+    cv.addEventListener("pointerdown", (e) => {
+      if (!this.canDraw || e.button > 0) return;
+      e.preventDefault(); cv.setPointerCapture(e.pointerId); drawing = true;
+      const [x, y] = pt(e);
+      this.sBegin(this.myId, this.myName, this.myColor, 10, x, y); this.emit({ t: "sb", x, y });
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (!drawing) return; e.preventDefault();
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], pts = (evs.length ? evs : [e]).map(pt);
+      this.sExtend(this.myId, pts); pend.push(...pts);
+      if (!flushT) flushT = setTimeout(flush, 40);
+    });
+    const up = () => { if (!drawing) return; drawing = false; flush(); this.sEnd(this.myId); this.emit({ t: "se" }); };
+    cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
   }
 
   /* ---------- الرسم ---------- */
@@ -172,10 +240,10 @@ class IrtaqyBoard {
   redo() { const s = this.redoStack.pop(); if (!s) return; this.page.strokes.push(s); this.redraw(); this.emit({ t: "redo", s }); }
   go(i) {
     if (i < 0 || i >= this.pages.length || i === this.pi) return;
-    this.pi = i; this.cur = null; this.redoStack = []; this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); this.emit({ t: "page", i });
+    this.pi = i; this.cur = null; this.scur.clear(); this.redoStack = []; this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); this.emit({ t: "page", i });
   }
   addPage() {
-    this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.redoStack = [];
+    this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.scur.clear(); this.redoStack = [];
     this.resetView(); this.redraw(); this.onChange(); this.emit({ t: "addpage" });
   }
   setBg(data) {
@@ -184,10 +252,11 @@ class IrtaqyBoard {
   }
 
   /* ---------- الحالة الكاملة (للتلميذ الجديد) ---------- */
-  serialize() { return { pi: this.pi, view: { k: this.vk, ox: this.vox, oy: this.voy }, pages: this.pages.map((p) => ({ strokes: p.strokes, bg: p.bg })) }; }
+  serialize() { return { pi: this.pi, view: { k: this.vk, ox: this.vox, oy: this.voy }, pages: this.pages.map((p) => ({ strokes: p.strokes, bg: p.bg, ss: p.ss })) }; }
   load(st) {
     const pages = st && Array.isArray(st.pages) && st.pages.length ? st.pages : [{ strokes: [], bg: null }];
-    this.pages = pages.map((p) => ({ strokes: p.strokes || [], bg: p.bg || null, img: null }));
+    this.pages = pages.map((p) => ({ strokes: p.strokes || [], bg: p.bg || null, img: null, ss: Array.isArray(p.ss) ? p.ss : [] }));
+    this.scur.clear();
     this.pi = Math.min(Math.max(0, (st && st.pi) | 0), this.pages.length - 1);
     this.cur = null; this.redoStack = []; this.loadImg(this.page); this.redraw(); this.onChange();
     if (st && st.view) this.applyRemoteView(st.view.k, st.view.ox, st.view.oy); else this.applyView();
@@ -207,17 +276,21 @@ class IrtaqyBoard {
         case "clear": this.page.strokes = []; this.cur = null; this.redraw(); break;
         case "undo": this.cur = null; this.page.strokes.pop(); this.redraw(); break;
         case "redo": if (m.s) { this.page.strokes.push(m.s); this.redraw(); } break;
+        case "sb": if (m.id !== this.myId) this.sBegin(String(m.id), m.n, String(m.c), Number(m.w), Number(m.x), Number(m.y)); break;
+        case "sm": if (m.id !== this.myId) this.sExtend(String(m.id), m.p); break;
+        case "se": this.sEnd(String(m.id)); break;
+        case "sclear": this.page.ss = []; this.scur.clear(); this.redraw(); break;
         case "stick": if (m.off) this.hideStick(); else this.showStick(Number(m.x), Number(m.y)); break;
         case "view": this.applyRemoteView(m.k, m.ox, m.oy); break;
-        case "page": if (m.i >= 0 && m.i < this.pages.length) { this.pi = m.i; this.cur = null; this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); } break;
-        case "addpage": this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.resetView(); this.redraw(); this.onChange(); break;
+        case "page": if (m.i >= 0 && m.i < this.pages.length) { this.pi = m.i; this.cur = null; this.scur.clear(); this.resetView(); this.loadImg(this.page); this.redraw(); this.onChange(); } break;
+        case "addpage": this.pages.push(this.newPage()); this.pi = this.pages.length - 1; this.cur = null; this.scur.clear(); this.resetView(); this.redraw(); this.onChange(); break;
         case "bg": { const p = this.pages[m.i]; if (!p) break; p.bg = m.data || null; p.img = null; if (m.i === this.pi) { this.loadImg(p); this.compose(); } this.onChange(); break; }
       }
     } catch (e) { /* تجاهل الرسائل التالفة */ }
   }
 
   bind() {
-    if (!this.editable) return;               // التلميذ لا يرسم ولا يكبّر: يتبع عرض الأستاذ
+    if (!this.editable) { this.cv.style.touchAction = "auto"; this.bindStudent(); return; }   // التلميذ يتبع عرض الأستاذ ويرسم فقط بإذنه
     const cv = this.cv, st = this.stage;
     let drawing = false, panning = false, stickOn = false, pid = null, g = null;
     const pt = (e) => {

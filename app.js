@@ -66,7 +66,10 @@
     if (!isSys && tab !== "chat") { unread++; const b = $("#badge"); b.textContent = unread; b.hidden = false; }
   }
   const sys = (t) => addChat(t, true);
-  function broadcast(m) { S.students.forEach((st) => { try { if (st.conn.open) st.conn.send(m); } catch (e) {} }); }
+  function broadcast(m, except) { S.students.forEach((st, id) => { if (id === except) return; try { if (st.conn.open) st.conn.send(m); } catch (e) {} }); }
+  const sendT = (m) => { try { S.conn && S.conn.open && S.conn.send(m); } catch (e) {} };
+  const SCOL = ["#2563EB", "#16A34A", "#EA580C", "#7C3AED", "#DB2777", "#0891B2", "#CA8A04", "#DC2626"];
+  const num = (v) => { v = Number(v); return isFinite(v) ? Math.min(1, Math.max(0, v)) : null; };
 
   /* ---------- مقاطع المشاركين ---------- */
   function nameOf(id) {
@@ -274,6 +277,7 @@
         hasV && prow(camOn() ? "📷 الكاميرا تعمل" : "🚫 الكاميرا متوقفة", () => { toggleTrack("video"); refreshPop(); }),
         hasV && prow("🔄 قلب الكاميرا", flipCamera),
         prow("📤 دعوة التلاميذ", invite), prow("💾 حفظ الصفحة كصورة", saveImage),
+        prow("🧹 مسح رسوم التلاميذ", () => { B.sClear(); closePop(); }),
         prow("🗑 مسح رسم الصفحة", () => { if (confirm("مسح رسم هذه الصفحة؟")) { B.clear(); closePop(); } }, { red: true })].filter(Boolean).forEach((x) => p.append(x));
     }
   }
@@ -313,7 +317,7 @@
     if (S.board) return;   // حماية: لا تُنشأ سبورة ثانية فوق الأولى
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
-    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => broadcast(m), onChange: updatePageUI, onView: () => { if (T.pop === "zoom") refreshPop(); } });
+    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? broadcast(m) : sendT(m)), onChange: updatePageUI, onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
       applyTool(); setTab("people");
       const v = $("#mainVideo"); v.muted = true;
@@ -336,6 +340,7 @@
           h("span", { class: "nm", text: (st.hand ? "✋ " : "") + st.name }),
           h("button", { class: "chip" + (st.mic ? " on" : ""), title: "المايك", onclick: () => setPerm(id, "mic"), text: "🎤" }),
           h("button", { class: "chip" + (st.cam ? " on" : ""), title: "الكاميرا", onclick: () => setPerm(id, "cam"), text: "📷" }),
+          h("button", { class: "chip" + (st.draw ? " on" : ""), title: "الرسم على السبورة", onclick: () => setPerm(id, "draw"), text: "✏️" }),
           h("button", { class: "chip danger", title: "إخراج", onclick: () => kick(id), text: "✕" })));
       });
     } else {
@@ -348,8 +353,9 @@
   function broadcastRoster() { broadcast({ t: "roster", list: rosterList() }); }
   function setPerm(id, key) {
     const st = S.students.get(id); if (!st) return;
-    st[key] = !st[key]; if (st.mic || st.cam) st.hand = false;
-    try { st.conn.send({ t: "perm", mic: st.mic, cam: st.cam }); } catch (e) {}
+    st[key] = !st[key]; if (st.mic || st.cam || st.draw) st.hand = false;
+    if (key === "draw" && !st.draw && S.board) S.board.sEnd(id);
+    try { st.conn.send({ t: "perm", mic: st.mic, cam: st.cam, draw: st.draw, color: st.color }); } catch (e) {}
     renderPeople();
   }
   function kick(id) {
@@ -363,7 +369,7 @@
     const st = S.students.get(id); if (!st) return;
     S.students.delete(id);
     [S.outCalls, S.inCalls].forEach((m) => { try { m.get(id) && m.get(id).close(); } catch (e) {} m.delete(id); });
-    removeTile(id); broadcastRoster(); renderPeople();
+    removeTile(id); if (S.board) S.board.sEnd(id); broadcastRoster(); renderPeople();
     if (!silent) sys(st.name + " غادر الحصة");
   }
 
@@ -419,7 +425,7 @@
         for (const [id, s] of [...S.students]) if (s.sid === sid && id !== conn.peer) { try { s.conn.close(); } catch (e) {} dropStudent(id, true); }
         if (S.students.size >= C.MAX_STUDENTS) { try { conn.send({ t: "full" }); } catch (e) {} setTimeout(() => conn.close(), 500); return; }
         const name = String(m.name || "تلميذ").slice(0, 30);
-        S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false });
+        S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, color: SCOL[S.students.size % SCOL.length] });
         conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList() });
         if (S.local && S.local.getTracks().length) {
           S.outCalls.set(conn.peer, S.peer.call(conn.peer, S.local, { metadata: { kind: "teacher" } }));
@@ -427,6 +433,7 @@
         broadcastRoster(); renderPeople(); sys(name + " انضم إلى الحصة");
       } else if (!st) { return; }
       else if (m.t === "hand") { st.hand = !!m.on; renderPeople(); if (st.hand) toast("✋ " + st.name + " يرفع يده"); }
+      else if (m.t === "sb" || m.t === "sm" || m.t === "se") { if (st.draw) relayDraw(conn.peer, st, m); }
       else if (m.t === "chat") {
         const text = String(m.text || "").slice(0, 300); if (!text) return;
         const msg = { t: "chat", name: st.name, text }; broadcast(msg); addChat(msg);
@@ -435,6 +442,17 @@
     conn.on("data", onData);
     conn.on("close", () => dropStudent(conn.peer));
     conn.on("error", () => dropStudent(conn.peer));
+  }
+  function relayDraw(id, st, m) {
+    const B = S.board; let out;
+    if (m.t === "sb") {
+      const x = num(m.x), y = num(m.y); if (x == null || y == null) return;
+      B.sBegin(id, st.name, st.color, 10, x, y); out = { t: "sb", id, n: st.name, c: st.color, w: 10, x, y };
+    } else if (m.t === "sm") {
+      const p = (Array.isArray(m.p) ? m.p : []).slice(0, 120).map((q) => [num(q && q[0]), num(q && q[1])]).filter((q) => q[0] != null && q[1] != null);
+      if (!p.length) return; B.sExtend(id, p); out = { t: "sm", id, p };
+    } else { B.sEnd(id); out = { t: "se", id }; }
+    broadcast(out, id);
   }
   async function flipCamera() {
     if (!S.local || !S.local.getVideoTracks().length) return toast("الكاميرا غير متاحة");
@@ -507,7 +525,7 @@
     clearInterval(S.pingT); setStatus("bad"); $("#rtt").textContent = "";
     if (S.board && S.attempts < 4) {
       S.attempts++; toast("انقطع الاتصال، جارٍ إعادة المحاولة…");
-      clearTiles(); stopLocal(); S.perm = null; $("#permNote").hidden = true; renderBar();
+      clearTiles(); stopLocal(); S.perm = null; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
       setTimeout(() => { if (!S.ended) connectStudent(true); }, 1500 * S.attempts);
     } else if (!S.board) { fail("تعذر الاتصال بالحصة."); }
     else if (confirm("تعذرت إعادة الاتصال بالأستاذ. هل تريد المحاولة مجدداً؟")) { S.attempts = 0; connectStudent(true); }
@@ -520,7 +538,7 @@
         S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id);
         if (!S.board) enterRoom();
         S.board.load(m.state); setStatus("ok"); renderPeople();
-        S.hand = false; renderBar();
+        S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
         sys("انضممت إلى حصة " + (m.teacher || "الأستاذ"));
         break;
       case "pong": {
@@ -534,13 +552,28 @@
         [...S.tiles.keys()].forEach((id) => { if (!S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
       case "react": showReact(m.e); break;
-      case "perm": applyPerm(!!m.mic, !!m.cam); break;
+      case "perm":
+        setDraw(!!m.draw, m.color);
+        if (!!m.mic !== !!S.pm || !!m.cam !== !!S.pc) { S.pm = !!m.mic; S.pc = !!m.cam; applyPerm(S.pm, S.pc); }
+        break;
       case "chat": addChat({ name: String(m.name || ""), text: String(m.text || "") }); break;
       case "denied": fail("لا يملك حسابك اشتراكاً فعالاً مع هذا الأستاذ."); break;
       case "full": fail("الحصة ممتلئة (الحد الأقصى " + C.MAX_STUDENTS + " تلاميذ)."); break;
       case "kick": S.ended = true; alert("تم إخراجك من الحصة من طرف الأستاذ."); cleanup(); break;
       case "end": S.ended = true; alert("أنهى الأستاذ الحصة. شكراً لك."); cleanup(); break;
     }
+  }
+  function updateNote() {
+    const n = $("#permNote"), parts = [];
+    if (S.perm && S.perm.mic) parts.push("🎤"); if (S.perm && S.perm.cam) parts.push("📷"); if (S.draw) parts.push("✏️");
+    n.hidden = !parts.length; if (parts.length) n.textContent = "سمح لك الأستاذ بالمشاركة " + parts.join(" ");
+  }
+  function setDraw(on, color) {
+    if (!S.board) return;
+    if (on === !!S.draw && !on) return;
+    S.draw = on; S.board.setCanDraw(on, S.peer && S.peer.id, S.name, color);
+    if (on) { S.hand = false; toast("سمح لك الأستاذ بالرسم على السبورة ✏️"); }
+    updateNote(); renderBar();
   }
   function stopLocal() {
     S.outCalls.forEach((c) => { try { c.close(); } catch (e) {} }); S.outCalls.clear();
@@ -549,14 +582,13 @@
   async function applyPerm(mic, cam) {
     stopLocal();
     S.hand = false; renderBar();
-    if (!mic && !cam) { S.perm = null; $("#permNote").hidden = true; renderBar(); toast("تم إلغاء إذن المشاركة"); return; }
+    if (!mic && !cam) { S.perm = null; updateNote(); renderBar(); toast("تم إلغاء إذن المشاركة"); return; }
     try {
       S.local = await navigator.mediaDevices.getUserMedia({
         audio: mic ? AUDIO : false,
         video: cam ? { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 12 }, facingMode: "user" } : false });
     } catch (e) { toast("تعذر تشغيل المايك أو الكاميرا. تحقق من أذونات المتصفح."); return; }
-    $("#permNote").textContent = "سمح لك الأستاذ بالمشاركة" + (mic ? " 🎤" : "") + (cam ? " 📷" : "");
-    $("#permNote").hidden = false; S.perm = { mic, cam }; renderBar();
+    S.perm = { mic, cam }; updateNote(); renderBar();
     callPeers(true);
   }
   function callPeers(fresh) {
