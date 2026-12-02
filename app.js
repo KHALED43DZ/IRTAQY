@@ -56,7 +56,7 @@
   function setTab(t) {
     tab = t;
     document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("sel", b.dataset.tab === t));
-    $("#panelChat").hidden = t !== "chat"; $("#panelPeople").hidden = t !== "people";
+    $("#panelChat").hidden = t !== "chat"; $("#panelPeople").hidden = t !== "people"; $("#panelAnswers").hidden = t !== "answers";
     if (t === "chat") { unread = 0; $("#badge").hidden = true; }
   }
   function addChat(m, isSys) {
@@ -116,7 +116,10 @@
     const b = S.board; if (!b) return;
     $("#pageChip").textContent = (b.pi + 1) + "/" + b.pages.length;
     if (T.pop === "pages") refreshPop();
-    if (S.role === "teacher") renderBar();   // لتحديث تعطيل/تفعيل زرّي السابقة والتالية
+    if (S.role === "teacher") {
+      if (S.ask && !b.page.boxes.some((x) => x.id === S.ask.box)) closeAsk();
+      renderBar();   // لتحديث تعطيل/تفعيل زرّي السابقة والتالية
+    } else if (S.askBox && !b.page.boxes.some((x) => x.id === S.askBox)) { S.askBox = null; showAns(null); }
   }
   function pickImage(file) {
     if (!file) return;
@@ -164,6 +167,8 @@
     stick: '<path d="M5 19 18 6" stroke-width="4.5"/><path d="M18 6l2-2" stroke-width="2"/>',
     prev: '<path d="m9 18 6-6-6-6"/>',
     next: '<path d="m15 18-6-6 6-6"/>',
+    box: '<rect x="3" y="6" width="18" height="12" rx="2" stroke-dasharray="3 2"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     users: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8"/>'
   };
   const svg = (n) => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[n] + "</svg>";
@@ -208,7 +213,8 @@
       row1.push(
         grp(ib("pen", "قلم للكتابة", () => { T.eraser = false; applyTool(); B.setMode("draw"); renderBar(); }, { on: B.mode === "draw" && !T.eraser }),
           ib("hand", "تحريك السبورة فقط", () => { B.setMode("pan"); renderBar(); }, { on: B.mode === "pan" }),
-          ib("stick", "العصا", () => { B.setMode("stick"); renderBar(); }, { on: B.mode === "stick" })),
+          ib("stick", "العصا", () => { B.setMode("stick"); renderBar(); }, { on: B.mode === "stick" }),
+          ib("box", "خانة كتابة", () => { if (B.mode === "box") openPop("box"); else { B.setMode("box"); renderBar(); toast("اسحب على السبورة لرسم خانة"); } }, { on: B.mode === "box", pop: "box" })),
         grp(ib("prev", "الصفحة السابقة", () => B.go(B.pi - 1), { dis: B.pi === 0 }),
           ib("next", "الصفحة التالية", () => B.go(B.pi + 1), { dis: B.pi >= B.pages.length - 1 })));
       row2.push(
@@ -219,6 +225,7 @@
         ib("redo", "إعادة", () => B.redo()),
         ib("zoom", "تكبير وتحريك", (b) => openPop("zoom", b), { pop: "zoom", on: B.vk > 1 }),
         ib("pages", "صفحات وصورة خلفية", (b) => openPop("pages", b), { pop: "pages" }),
+        B.page.boxes.length > 0 && ib("keyboard", S.ask ? "إيقاف كتابة الإجابات" : "إذن للجميع بكتابة الإجابة", askAll, { on: !!S.ask }),
         ib("smile", "تشجيع", (b) => openPop("react", b), { pop: "react" }),
         hasMic && ib("mic", micOn() ? "إيقاف المايك" : "تشغيل المايك", () => toggleTrack("audio"), { on: micOn(), bad: !micOn() }),
         ib("users", "التلاميذ والدردشة", () => toggleSide("people")),
@@ -277,6 +284,10 @@
         prow("＋ صفحة جديدة", () => B.addPage()),
         prow("🖼 صورة خلفية", () => $("#bgFile").click()),
         B.page.bg && prow("إزالة الخلفية", () => B.setBg(null))].filter(Boolean).forEach((x) => p.append(x));
+    } else if (name === "box") {
+      p.append(prow("🗑 حذف الخانة المحددة", () => { if (B.selBox) { B.removeBox(B.selBox); closePop(); } else toast("اضغط على خانة لتحديدها"); }, { red: true }),
+        prow("↩ مسح الإجابة من الخانة", () => { if (B.selBox) B.setAnswer(B.selBox, null); else toast("اضغط على خانة لتحديدها"); }),
+        h("p", { class: "note" }, "اسحب لرسم خانة. اسحب خانة لتحريكها، والمربع الأزرق في زاويتها لتغيير حجمها."));
     } else if (name === "react") {
       p.append(h("div", { class: "prow" }, ...REACTS.map((e) => { const b = h("button", { class: "rx" }); b.textContent = e; b.onclick = () => { showReact(e); broadcast({ t: "react", e }); }; return b; })));
     } else if (name === "more") {
@@ -325,7 +336,7 @@
     if (S.board) return;   // حماية: لا تُنشأ سبورة ثانية فوق الأولى
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
-    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? broadcast(m) : sendT(m)), onChange: updatePageUI, onView: () => { if (T.pop === "zoom") refreshPop(); } });
+    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? broadcast(m) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
       applyTool(); setTab("people");
       const v = $("#mainVideo"); v.muted = true;
@@ -349,6 +360,7 @@
           h("button", { class: "chip" + (st.mic ? " on" : ""), title: "المايك", onclick: () => setPerm(id, "mic"), text: "🎤" }),
           h("button", { class: "chip" + (st.cam ? " on" : ""), title: "الكاميرا", onclick: () => setPerm(id, "cam"), text: "📷" }),
           h("button", { class: "chip" + (st.draw ? " on" : ""), title: "الرسم على السبورة", onclick: () => setPerm(id, "draw"), text: "✏️" }),
+          h("button", { class: "chip" + (st.ask ? " on" : ""), title: "كتابة إجابة في الخانة", onclick: () => askStudent(id), text: "⌨️" }),
           h("button", { class: "chip danger", title: "إخراج", onclick: () => kick(id), text: "✕" })));
       });
     } else {
@@ -434,7 +446,7 @@
         for (const [id, s] of [...S.students]) if (s.sid === sid && id !== conn.peer) { try { s.conn.close(); } catch (e) {} dropStudent(id, true); }
         if (S.students.size >= C.MAX_STUDENTS) { try { conn.send({ t: "full" }); } catch (e) {} setTimeout(() => conn.close(), 500); return; }
         const name = String(m.name || "تلميذ").slice(0, 30);
-        S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, color: SCOL[S.students.size % SCOL.length] });
+        S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, ask: null, done: false, color: SCOL[S.students.size % SCOL.length] });
         conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList() });
         if (S.local && S.local.getTracks().length) {
           S.outCalls.set(conn.peer, S.peer.call(conn.peer, S.local, { metadata: { kind: "teacher" } }));
@@ -443,6 +455,15 @@
       } else if (!st) { return; }
       else if (m.t === "hand") { st.hand = !!m.on; renderPeople(); if (st.hand) toast("✋ " + st.name + " يرفع يده"); }
       else if (m.t === "sb" || m.t === "sm" || m.t === "se") { if (st.draw) relayDraw(conn.peer, st, m); }
+      else if (m.t === "ans") {
+        const box = String(m.box), text = String(m.text || "").trim().slice(0, 40);
+        if (!text || st.done || !((S.ask && S.ask.box === box) || st.ask === box)) return;
+        st.done = true; const ans = { id: conn.peer, box, n: st.name, c: st.color, t: text };
+        if (!S.answers) S.answers = new Map(); S.answers.set(conn.peer, ans);
+        try { conn.send({ t: "anslock", box }); } catch (e) {}
+        if (st.ask === box) { S.board.setAnswer(box, { n: st.name, c: st.color, t: text }); st.ask = null; renderPeople(); }
+        renderAnswers(); toast("وصلت إجابة " + st.name);
+      }
       else if (m.t === "chat") {
         const text = String(m.text || "").slice(0, 300); if (!text) return;
         const msg = { t: "chat", name: st.name, text }; broadcast(msg); addChat(msg);
@@ -462,6 +483,41 @@
       if (!p.length) return; B.sExtend(id, p); out = { t: "sm", id, p };
     } else { B.sEnd(id); out = { t: "se", id }; }
     broadcast(out, id);
+  }
+  /* ---------- الإجابات المكتوبة (الأستاذ) ---------- */
+  function curBox() { const B = S.board, bs = B.page.boxes; return bs.find((b) => b.id === B.selBox) || (bs.length === 1 ? bs[0] : null); }
+  function askAll() {
+    if (S.ask) return closeAsk();
+    const b = curBox(); if (!b) return toast("اضغط على خانة بأداة الخانة لتحديدها أولاً");
+    S.ask = { box: b.id }; S.answers = new Map();
+    S.students.forEach((st) => { st.ask = null; st.done = false; });
+    S.board.setHighlight(b.id); broadcast({ t: "ask", box: b.id, on: true });
+    setTab("answers"); renderAnswers(); renderPeople(); renderBar(); toast("فُتحت الكتابة لجميع التلاميذ");
+  }
+  function closeAsk() {
+    if (!S.ask) return; broadcast({ t: "ask", box: S.ask.box, on: false });
+    S.ask = null; if (S.board) S.board.setHighlight(null); renderAnswers(); renderBar();
+  }
+  function askStudent(id) {
+    const st = S.students.get(id); if (!st) return;
+    if (st.ask) { try { st.conn.send({ t: "ask", box: st.ask, on: false }); } catch (e) {} st.ask = null; renderPeople(); return; }
+    const b = curBox(); if (!b) return toast("اضغط على خانة بأداة الخانة لتحديدها أولاً");
+    st.ask = b.id; st.done = false; if (S.answers) S.answers.delete(id);
+    try { st.conn.send({ t: "ask", box: b.id, on: true }); } catch (e) {}
+    renderPeople(); toast("يكتب " + st.name + " إجابته الآن");
+  }
+  function chooseAnswer(a) { S.board.setAnswer(a.box, { n: a.n, c: a.c, t: a.t }); renderAnswers(); }
+  function renderAnswers() {
+    const box = $("#answers"); if (!box || !S.board) return; box.replaceChildren();
+    box.append(S.ask
+      ? h("div", { class: "row" }, h("span", { class: "nm", text: "استقبال الإجابات مفتوح" }), h("button", { class: "chip wide danger", onclick: closeAsk, text: "إيقاف" }))
+      : h("p", { class: "muted", text: "ارسم خانة بأداة ▭ ثم اضغط ⌨️ لمنح الإذن لجميع التلاميذ، أو ⌨️ بجانب تلميذ بعينه." }));
+    [...(S.answers ? S.answers.values() : [])].forEach((a) => {
+      const bx = S.board.findBox(a.box); if (!bx) return;
+      const chosen = !!(bx.ans && bx.ans.n === a.n && bx.ans.t === a.t);
+      box.append(h("div", { class: "row" + (chosen ? " hand" : "") }, h("b", { style: "color:" + a.c, text: a.n }), h("span", { class: "nm", text: a.t }),
+        h("button", { class: "chip wide" + (chosen ? " on" : ""), onclick: () => chooseAnswer(a), text: chosen ? "✓ معروضة" : "اعرض" })));
+    });
   }
   async function flipCamera() {
     if (!S.local || !S.local.getVideoTracks().length) return toast("الكاميرا غير متاحة");
@@ -534,7 +590,7 @@
     clearInterval(S.pingT); setStatus("bad"); $("#rtt").textContent = "";
     if (S.board && S.attempts < 4) {
       S.attempts++; toast("انقطع الاتصال، جارٍ إعادة المحاولة…");
-      clearTiles(); stopLocal(); S.perm = null; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
+      clearTiles(); stopLocal(); S.askBox = null; showAns(null); S.perm = null; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
       setTimeout(() => { if (!S.ended) connectStudent(true); }, 1500 * S.attempts);
     } else if (!S.board) { fail("تعذر الاتصال بالحصة."); }
     else if (confirm("تعذرت إعادة الاتصال بالأستاذ. هل تريد المحاولة مجدداً؟")) { S.attempts = 0; connectStudent(true); }
@@ -547,20 +603,25 @@
         S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id); legendFrom(m.roster);
         if (!S.board) enterRoom();
         S.board.load(m.state); setStatus("ok"); renderPeople();
-        S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
+        S.askBox = null; showAns(null); S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
         sys("انضممت إلى حصة " + (m.teacher || "الأستاذ"));
         break;
       case "pong": {
         const ms = Date.now() - m.ts; $("#rtt").textContent = ms + "ms";
         setStatus(ms < 700 ? "ok" : "warn"); break;
       }
-      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view": case "stick": case "sb": case "sm": case "se": case "sclear":
+      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view": case "stick": case "sb": case "sm": case "se": case "sclear": case "bx": case "bxdel": case "bxans":
         S.board && S.board.apply(m); break;
       case "roster":
         S.roster = (m.list || []).filter((r) => r.id !== S.peer.id); legendFrom(m.list);
         [...S.tiles.keys()].forEach((id) => { if (!S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
       case "react": showReact(m.e); break;
+      case "ask":
+        if (m.on) { S.askBox = String(m.box); S.board.setHighlight(S.askBox); showAns("ask"); }
+        else { S.askBox = null; showAns(null); }
+        break;
+      case "anslock": S.askBox = null; S.board.setHighlight(null); showAns("done"); break;
       case "perm":
         setDraw(!!m.draw, m.color);
         if (!!m.mic !== !!S.pm || !!m.cam !== !!S.pc) { S.pm = !!m.mic; S.pc = !!m.cam; applyPerm(S.pm, S.pc); }
@@ -583,6 +644,15 @@
     S.draw = on; S.board.setCanDraw(on, S.peer && S.peer.id, S.name, color);
     if (on) { S.hand = false; toast("سمح لك الأستاذ بالرسم على السبورة ✏️"); }
     updateNote(); renderBar();
+  }
+  function showAns(mode) {
+    const f = $("#ansBar"); if (!f) return;
+    if (!mode) { f.hidden = true; if (S.board) S.board.setHighlight(null); return; }
+    f.hidden = false; const inp = $("#ansInput"), btn = $("#ansSend");
+    $("#ansMsg").textContent = mode === "done" ? "✓ تم إرسال إجابتك" : "✍️ اكتب إجابتك في الخانة";
+    inp.disabled = btn.disabled = mode === "done";
+    if (mode === "ask") { inp.value = ""; setTimeout(() => inp.focus(), 120); }
+    else setTimeout(() => { if (!S.askBox) showAns(null); }, 2500);
   }
   function stopLocal() {
     S.outCalls.forEach((c) => { try { c.close(); } catch (e) {} }); S.outCalls.clear();
@@ -643,6 +713,11 @@
   $("#pip").onclick = () => $("#pip").classList.toggle("big");
   $("#tapPlay").onclick = () => { document.querySelectorAll("#room video").forEach((v) => v.play().catch(() => {})); $("#tapPlay").hidden = true; };
   document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  $("#ansBar").onsubmit = (e) => {
+    e.preventDefault(); const t = $("#ansInput").value.trim(); if (!t || !S.askBox) return;
+    sendT({ t: "ans", box: S.askBox, text: t });
+    $("#ansInput").disabled = $("#ansSend").disabled = true; $("#ansMsg").textContent = "جارٍ الإرسال…";
+  };
   $("#chatForm").onsubmit = (e) => {
     e.preventDefault();
     const inp = $("#chatInput"), text = inp.value.trim(); if (!text) return; inp.value = "";

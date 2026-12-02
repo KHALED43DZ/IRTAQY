@@ -105,7 +105,7 @@ body[data-role="student"] .stage canvas{cursor:default}
 .perm{background:#E3F6EC;color:#0B6B3B;border-radius:9px;padding:4px 12px;font-weight:600;font-size:.9rem}
 
 .side{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-.tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));border-bottom:1px solid var(--line)}
 .tab{border:0;background:#EAF0F1;padding:11px;font-weight:700;cursor:pointer}
 .tab.sel{background:#fff;box-shadow:inset 0 -3px 0 var(--green)}
 .badge{background:var(--red);color:#fff;border-radius:99px;padding:0 7px;font-size:.75rem}
@@ -229,3 +229,14 @@ html,body{max-width:100%;overflow-x:hidden}
 .legend{position:absolute;top:8px;left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:52%;pointer-events:none;z-index:4}
 .legend:empty{display:none}
 .lg{background:#FFFFFFEE;border:1.5px solid #D5DFE2;border-radius:99px;padding:0 10px;font-size:.8rem;white-space:nowrap;box-shadow:0 1px 4px #0003}
+
+/* ===== v2.5: الإجابات المكتوبة + زر التثبيت ===== */
+.chip.wide{width:auto;padding:0 10px;font-weight:700}
+#panelAnswers{overflow:auto}
+.ansbar{display:flex;gap:8px;align-items:center;margin-top:8px;padding:8px 10px;background:#fff;border:2px solid var(--gold);border-radius:12px}
+.ansbar[hidden]{display:none!important}
+.ansbar span{font-weight:700;font-size:.9rem;white-space:nowrap}
+.ansbar input{flex:1;min-width:0}
+.layout.full .ansbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:80;margin:0}
+.inst{background:var(--gold);color:var(--ink);border:0;border-radius:99px;padding:2px 12px;font-weight:700;font-size:.8rem;cursor:pointer;white-space:nowrap}
+.inst[hidden]{display:none!important}
