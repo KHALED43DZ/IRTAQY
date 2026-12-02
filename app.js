@@ -545,7 +545,7 @@
         const ms = Date.now() - m.ts; $("#rtt").textContent = ms + "ms";
         setStatus(ms < 700 ? "ok" : "warn"); break;
       }
-      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view": case "stick":
+      case "b": case "m": case "e": case "clear": case "undo": case "page": case "addpage": case "bg": case "redo": case "view": case "stick": case "sb": case "sm": case "se": case "sclear":
         S.board && S.board.apply(m); break;
       case "roster":
         S.roster = (m.list || []).filter((r) => r.id !== S.peer.id);
