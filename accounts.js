@@ -22,6 +22,7 @@
   const field = (label, id, o = {}) => h("label", {}, label, h("input", { id, ...o }));
   let me = null, tch = null;
   const inviteT = new URLSearchParams(location.search).get("t");
+  let recovering = /type=recovery/.test(location.hash);
 
   /* ---------- الدخول والتسجيل ---------- */
   function authView(mode) {
@@ -35,7 +36,26 @@
       field("البريد الإلكتروني", "aEmail", { type: "email", autocomplete: "email" }),
       field("كلمة السر (6 أحرف على الأقل)", "aPass", { type: "password", autocomplete: reg ? "new-password" : "current-password" }),
       h("button", { class: "btn primary", onclick: () => submitAuth(reg) }, reg ? "إنشاء الحساب" : "دخول"),
-      h("button", { class: "btn light", onclick: () => authView(reg ? "login" : "register") }, reg ? "لدي حساب" : "ليس لدي حساب")].filter(Boolean));
+      h("button", { class: "btn light", onclick: () => authView(reg ? "login" : "register") }, reg ? "لدي حساب" : "ليس لدي حساب"),
+      !reg && h("button", { class: "btn ghost-d", onclick: resetView }, "نسيت كلمة السر؟")].filter(Boolean));
+  }
+  function resetView() {
+    go("auth"); const c = $("#authCard"); c.replaceChildren(...[h("h2", {}, "استعادة كلمة السر"), h("p", { class: "hint" }, "اكتب بريدك وسنرسل لك رابطاً لتعيين كلمة سر جديدة."),
+      field("البريد الإلكتروني", "aEmail", { type: "email", autocomplete: "email" }),
+      h("button", { class: "btn primary", onclick: async () => {
+        const email = $("#aEmail").value.trim(); if (!email) return toast("اكتب بريدك");
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+        if (error) return E(error); toast("أُرسل الرابط إلى بريدك. افتحه من نفس الهاتف.");
+      } }, "إرسال الرابط"), h("button", { class: "btn light", onclick: () => authView("login") }, "رجوع")]);
+  }
+  function newPassView() {
+    go("auth"); const c = $("#authCard"); c.replaceChildren(...[h("h2", {}, "كلمة سر جديدة"),
+      field("كلمة السر الجديدة (6 أحرف على الأقل)", "aPass", { type: "password", autocomplete: "new-password" }),
+      h("button", { class: "btn primary", onclick: async () => {
+        const password = $("#aPass").value; if (password.length < 6) return toast("كلمة السر قصيرة");
+        const { error } = await sb.auth.updateUser({ password }); if (error) return E(error);
+        toast("تم تغيير كلمة السر ✓"); recovering = false; history.replaceState(null, "", location.pathname); boot();
+      } }, "حفظ")]);
   }
   async function submitAuth(reg) {
     const email = $("#aEmail").value.trim(), password = $("#aPass").value;
@@ -143,5 +163,6 @@
   $("#authBack").onclick = () => go("home");
   $("#btnLogout").onclick = async () => { await sb.auth.signOut(); location.href = location.pathname; };
   $("#btnQuick").onclick = () => go("home");
-  sb.auth.getSession().then(({ data: { session } }) => { if (session) boot(); else if (inviteT) authView("register"); });
+  sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") { recovering = true; newPassView(); } });
+  sb.auth.getSession().then(({ data: { session } }) => { if (recovering) return; if (session) boot(); else if (inviteT) authView("register"); });
 })();

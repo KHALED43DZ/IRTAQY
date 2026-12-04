@@ -42,8 +42,33 @@
     try { if ("wakeLock" in navigator) S.wake = await navigator.wakeLock.request("screen"); } catch (e) {}
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.role) keepAwake(); });
-  function safePlay(v) { const p = v.play(); if (p && p.catch) p.catch(() => { $("#tapPlay").hidden = false; }); }
+  function safePlay(v) {
+    const p = v.play();
+    if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); S.needUnmute = true; $("#tapPlay").hidden = false; });   // يبدأ صامتاً ثم يُفعَّل الصوت بأول لمسة
+  }
+  function unmuteAll() {
+    document.querySelectorAll("#room video").forEach((v) => { if (S.role === "teacher" && v.id === "mainVideo") return; v.muted = false; v.play().catch(() => {}); });
+    $("#tapPlay").hidden = true; S.needUnmute = false;
+  }
+  document.addEventListener("pointerdown", () => { if (S.needUnmute) unmuteAll(); }, true);
   function setStatus(level) { const s = $("#status"); s.classList.toggle("ok", level === "ok"); s.classList.toggle("warn", level === "warn"); }
+  /* ---------- الحفظ التلقائي للحصة (الأستاذ) ---------- */
+  const DB = {
+    open() { return new Promise((res, rej) => { const r = indexedDB.open("irtaqy", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+    async get(k) { try { const db = await this.open(); return await new Promise((res) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } },
+    async set(k, v) { try { const db = await this.open(); await new Promise((res) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} },
+    async del(k) { try { const db = await this.open(); await new Promise((res) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").delete(k); t.oncomplete = res; t.onerror = res; }); } catch (e) {} }
+  };
+  function saveNow() {
+    if (S.role !== "teacher" || !S.board || S.ended || !S.saveKey) return;
+    DB.set(S.saveKey, { t: Date.now(), code: S.code, name: S.name, state: S.board.serialize() });
+  }
+  function scheduleSave() { clearTimeout(S.saveT); S.saveT = setTimeout(saveNow, 1500); }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNow(); });
+  window.addEventListener("pagehide", saveNow);
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+
   function cleanup(url) {
     S.ended = true; clearInterval(S.pingT);
     try { S.local && S.local.getTracks().forEach((t) => t.stop()); } catch (e) {}
@@ -140,7 +165,7 @@
       const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
       const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      S.board.setBg(c.toDataURL("image/jpeg", 0.72)); toast("تمت إضافة الخلفية");
+      S.board.addPage(); S.board.setBg(c.toDataURL("image/jpeg", 0.72)); toast("أُضيفت الصورة في صفحة جديدة");
     };
     im.onerror = () => toast("تعذر قراءة هذه الصورة");
     im.src = url;
@@ -293,8 +318,8 @@
     } else if (name === "pages") {
       [h("div", { class: "prow" }, prow("السابقة", () => B.go(B.pi - 1), { dis: B.pi === 0 }), h("b", { class: "sz" }, (B.pi + 1) + "/" + B.pages.length), prow("التالية", () => B.go(B.pi + 1), { dis: B.pi >= B.pages.length - 1 })),
         prow("＋ صفحة جديدة", () => B.addPage()),
-        prow("🖼 صورة خلفية", () => $("#bgFile").click()),
-        B.page.bg && prow("إزالة الخلفية", () => B.setBg(null))].filter(Boolean).forEach((x) => p.append(x));
+        prow("🖼 إضافة صورة (في صفحة جديدة)", () => $("#bgFile").click()),
+        B.page.bg && prow("إزالة صورة هذه الصفحة", () => B.setBg(null))].filter(Boolean).forEach((x) => p.append(x));
     } else if (name === "box") {
       p.append(prow("🗑 حذف الخانة المحددة", () => { if (B.selBox) { B.removeBox(B.selBox); closePop(); } else toast("اضغط على خانة لتحديدها"); }, { red: true }),
         prow("↩ مسح الإجابة من الخانة", () => { if (B.selBox) B.setAnswer(B.selBox, null); else toast("اضغط على خانة لتحديدها"); }),
@@ -348,9 +373,10 @@
     if (S.board) return;   // حماية: لا تُنشأ سبورة ثانية فوق الأولى
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
-    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? broadcast(m) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onView: () => { if (T.pop === "zoom") refreshPop(); } });
+    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? (broadcast(m), scheduleSave()) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
       applyTool(); setTab("people");
+      if (S.restore) { S.board.load(S.restore.state); S.restore = null; sys("تمت استعادة السبورة المحفوظة"); }
       const v = $("#mainVideo"); v.muted = true;
       if (S.local && S.local.getTracks().length) { v.srcObject = S.local; safePlay(v); }
       $("#pip").classList.toggle("novid", !(S.local && S.local.getVideoTracks().length));
@@ -412,7 +438,13 @@
     if (!name) return homeErr("اكتب اسمك أولاً.");
     if (!navigator.mediaDevices || !window.Peer) return homeErr("المتصفح لا يدعم الاتصال المباشر أو أن الإنترنت غير متاح لتحميل المكتبات.");
     homeErr(""); busy(true);
-    S.role = "teacher"; S.name = name;
+    S.role = "teacher"; S.name = name; lsSet("irtaqy_n", name);
+    S.saveKey = S.fixed ? "room:" + S.fixed.code : "guest"; S.rtry = 0; S.restore = null;
+    const saved = await DB.get(S.saveKey);
+    const has = (st) => st && st.pages && (st.pages.length > 1 || st.pages.some((p) => (p.strokes && p.strokes.length) || p.bg || (p.boxes && p.boxes.length) || (p.ss && p.ss.length)));
+    if (saved && Date.now() - saved.t < 6 * 3600e3 && has(saved.state)) {
+      if (confirm("وُجدت سبورة محفوظة من حصة لم تُنهَ (قبل " + Math.max(1, Math.round((Date.now() - saved.t) / 60000)) + " دقيقة). هل تريد استعادتها؟")) S.restore = saved; else DB.del(S.saveKey);
+    }
     const q = S.quality = $("#tQuality").value; let stream = null;
     if (q !== "audio") {
       const Q = C.QUALITY[q];
@@ -427,7 +459,7 @@
     openTeacherPeer(0);
   }
   function openTeacherPeer(tries) {
-    S.code = S.fixed ? S.fixed.code : genCode();
+    S.code = S.fixed ? S.fixed.code : (S.restore && S.restore.code && S.rtry < 4 ? S.restore.code : genCode());
     const peer = new Peer((S.fixed ? "irtaqy-r-" : C.ID_PREFIX) + S.code, peerOpts());
     S.peer = peer;
     peer.on("open", () => { setStatus("ok"); if (!S.board) enterRoom(); });
@@ -435,6 +467,10 @@
     peer.on("call", onIncomingCall);
     peer.on("disconnected", () => { setStatus("bad"); try { peer.reconnect(); } catch (e) {} });
     peer.on("error", (err) => {
+      if (err.type === "unavailable-id" && $("#room").hidden && (S.fixed || (S.restore && S.restore.code)) && S.rtry < 4) {
+        S.rtry++; try { peer.destroy(); } catch (e) {} if (S.rtry === 1) toast("جارٍ استعادة غرفتك…");
+        return setTimeout(() => openTeacherPeer(tries), 3000);
+      }
       if (S.fixed && $("#room").hidden) { try { peer.destroy(); } catch (e) {} S.fixed = null; show("dash"); return toast(err.type === "unavailable-id" ? "غرفتك مفتوحة في جهاز أو نافذة أخرى." : "تعذر الاتصال بالخادم (" + err.type + ")."); }
       if (err.type === "unavailable-id" && tries < 5) { peer.destroy(); return openTeacherPeer(tries + 1); }
       if ($("#room").hidden) { busy(false); homeErr("تعذر الاتصال بالخادم (" + err.type + "). تحقق من الإنترنت وأعد المحاولة."); }
@@ -494,7 +530,7 @@
       const p = (Array.isArray(m.p) ? m.p : []).slice(0, 120).map((q) => [num(q && q[0]), num(q && q[1])]).filter((q) => q[0] != null && q[1] != null);
       if (!p.length) return; B.sExtend(id, p); out = { t: "sm", id, p };
     } else { B.sEnd(id); out = { t: "se", id }; }
-    broadcast(out, id);
+    broadcast(out, id); scheduleSave();
   }
   /* ---------- الإجابات المكتوبة (الأستاذ) ---------- */
   function curBox() { const B = S.board, bs = B.page.boxes; return bs.find((b) => b.id === B.selBox) || (bs.length === 1 ? bs[0] : null); }
@@ -615,6 +651,7 @@
         S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id); legendFrom(m.roster);
         if (!S.board) enterRoom();
         S.board.load(m.state); setStatus("ok"); renderPeople();
+        if (!S.fixedStudent) { lsSet("irtaqy_s", { name: S.name, code: S.code, t: Date.now() }); lsSet("irtaqy_n", S.name); }
         S.tMirror = !!m.mirror; applyMirror(); if (m.calc) showCalcShow(m.calc.x, m.calc.r); else hideCalcShow();
         S.askBox = null; showAns(null); S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
         sys("انضممت إلى حصة " + (m.teacher || "الأستاذ"));
@@ -722,12 +759,12 @@
   $("#codeChip").onclick = async () => { try { await navigator.clipboard.writeText(S.code); toast("تم نسخ الرمز"); } catch (e) { toast("الرمز: " + S.code); } };
   $("#btnEnd").onclick = () => {
     if (!confirm("إنهاء الحصة لجميع التلاميذ؟ تأكد من حفظ السبورة أولاً.")) return;
-    broadcast({ t: "end" }); setTimeout(() => cleanup(), 400);
+    broadcast({ t: "end" }); DB.del(S.saveKey); S.saveKey = null; setTimeout(() => cleanup(), 400);
   };
   $("#btnLeave").onclick = () => { if (confirm("مغادرة الحصة؟")) { S.ended = true; cleanup(); } };
   $("#btnCalc").onclick = () => calc.toggle();
   $("#pip").onclick = () => $("#pip").classList.toggle("big");
-  $("#tapPlay").onclick = () => { document.querySelectorAll("#room video").forEach((v) => v.play().catch(() => {})); $("#tapPlay").hidden = true; };
+  $("#tapPlay").onclick = unmuteAll;
   document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   $("#ansBar").onsubmit = (e) => {
     e.preventDefault(); const t = $("#ansInput").value.trim(); if (!t || !S.askBox) return;
@@ -752,6 +789,9 @@
   /* ---------- البداية ---------- */
   const v = "v" + C.VERSION;
   $("#verTop").textContent = "الإصدار " + C.VERSION; $("#verFoot").textContent = v; $("#verRoom").textContent = v;
+  const lastS = lsGet("irtaqy_s"), lastN = lsGet("irtaqy_n");
+  if (lastN) { $("#tName").value = lastN; $("#sName").value = lastN; }
+  if (lastS && lastS.code && Date.now() - lastS.t < 6 * 3600e3 && !new URLSearchParams(location.search).get("room")) { $("#sCode").value = lastS.code; $("#sName").value = lastS.name || lastN || ""; }
   const room = new URLSearchParams(location.search).get("room");
   if (room) { $("#sCode").value = room.toUpperCase().slice(0, 6); $("#cardStudent").scrollIntoView({ block: "center" }); $("#sName").focus(); }
   $("#sCode").addEventListener("input", (e) => (e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "")));
