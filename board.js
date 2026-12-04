@@ -355,23 +355,27 @@ class IrtaqyBoard {
       else {
         const hit = [...list].reverse().find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
         if (hit) { this.selBox = hit.id; bdrag = { t: "move", b: hit, dx: x - hit.x, dy: y - hit.y }; }
-        else if (list.length < 20) { const b = { id: Math.random().toString(36).slice(2, 8), x, y, w: 0, h: 0, ans: null }; list.push(b); this.selBox = b.id; bdrag = { t: "new", b, sx: x, sy: y }; }
+        else if (list.length < 20) {
+          const b = { id: Math.random().toString(36).slice(2, 8), x: 0, y: 0, w: 0.16, h: 0.1, ans: null };
+          b.x = Math.min(x, 1 - b.w); b.y = Math.min(y, 1 - b.h); list.push(b); this.selBox = b.id; bdrag = { t: "new", b, sx: x, sy: y, drag: false };
+          this.emitBox(b, true); this.onBoxes();
+        }
       }
       this.schedule();
     };
     const boxMove = (e) => {
       const [x, y] = pt(e), d = bdrag, b = d.b;
-      if (d.t === "new") { b.x = Math.min(d.sx, x); b.y = Math.min(d.sy, y); b.w = Math.abs(x - d.sx); b.h = Math.abs(y - d.sy); }
+      if (d.t === "new") {
+        if (!d.drag && Math.abs(x - d.sx) < 0.02 && Math.abs(y - d.sy) < 0.02) return;
+        d.drag = true; b.x = Math.min(d.sx, x); b.y = Math.min(d.sy, y); b.w = Math.max(0.08, Math.abs(x - d.sx)); b.h = Math.max(0.07, Math.abs(y - d.sy));
+        b.x = Math.min(b.x, 1 - b.w); b.y = Math.min(b.y, 1 - b.h);
+      }
       else if (d.t === "move") { b.x = Math.min(1 - b.w, Math.max(0, x - d.dx)); b.y = Math.min(1 - b.h, Math.max(0, y - d.dy)); }
       else { b.w = Math.min(1 - b.x, Math.max(0.06, x - b.x)); b.h = Math.min(1 - b.y, Math.max(0.07, y - b.y)); }
       this.schedule(); this.emitBox(b);
     };
     const boxUp = () => {
       const d = bdrag; bdrag = null; if (!d) return;
-      if (d.t === "new" && (d.b.w < 0.05 || d.b.h < 0.06)) {
-        this.page.boxes = this.page.boxes.filter((b) => b !== d.b); this.selBox = null; this.schedule();
-        clearTimeout(this.bt); this.bt = null; this.emit({ t: "bxdel", i: this.pi, id: d.b.id }); this.onBoxes(); return;
-      }
       this.emitBox(d.b, true); this.onBoxes();
     };
     const pt = (e) => {

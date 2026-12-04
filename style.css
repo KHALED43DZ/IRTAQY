@@ -240,3 +240,24 @@ html,body{max-width:100%;overflow-x:hidden}
 .layout.full .ansbar{position:absolute;left:8px;right:8px;bottom:8px;z-index:80;margin:0}
 .inst{background:var(--gold);color:var(--ink);border:0;border-radius:99px;padding:2px 12px;font-weight:700;font-size:.8rem;cursor:pointer;white-space:nowrap}
 .inst[hidden]{display:none!important}
+
+/* ===== v2.6: الآلة الحاسبة + عكس صورة الكاميرا الأمامية ===== */
+.calcbtn{position:absolute;right:8px;top:44px;width:36px;height:36px;border:0;border-radius:50%;background:#0E2A33CC;color:#fff;font-size:1.1rem;cursor:pointer;z-index:5}
+.calcshow{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border:3px solid var(--ink);border-radius:14px;padding:8px 18px;min-width:38%;max-width:92%;text-align:center;direction:ltr;pointer-events:none;z-index:7;font-weight:700;box-shadow:0 6px 20px #0004}
+.calcshow[hidden]{display:none!important}
+.cs-x{font-size:1.25rem;color:var(--ink);word-break:break-all}
+.cs-r{font-size:2rem;color:var(--green);line-height:1.2}
+.calc{position:absolute;top:56px;left:50%;transform:translateX(-50%);z-index:90;width:min(240px,72vw);background:#0E2A33;color:#fff;border-radius:14px;box-shadow:0 10px 30px #0007;overflow:hidden}
+.calc[hidden]{display:none!important}
+.calc-h{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:#173E4A;cursor:grab;touch-action:none;font-weight:700;font-size:.85rem}
+.calc-x{border:0;background:transparent;color:#fff;font-size:1rem;cursor:pointer;width:30px;height:28px}
+.calc-d{padding:8px 12px;text-align:right;min-height:64px;background:#0B1A20}
+.calc-e{font-size:1.1rem;color:#BFD3D8;word-break:break-all;min-height:1.5em}
+.calc-r{font-size:1.7rem;font-weight:700;color:var(--gold);min-height:1.3em}
+.calc-k{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px}
+.calc-k button{height:42px;border:0;border-radius:10px;font-size:1.15rem;font-weight:700;cursor:pointer;background:#173E4A;color:#fff}
+.calc-k button.n{background:#244E5B}
+.calc-k button.eq{background:var(--green)}
+@media (max-height:480px){.calc-k button{height:32px;font-size:1rem}.calc-d{min-height:50px}}
+#mainVideo.mirror{transform:scaleX(-1)}
+.tile video{transform:scaleX(-1)}

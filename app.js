@@ -20,7 +20,7 @@
     students: new Map(),      // عند الأستاذ: peerId -> {conn,name,sid,mic,cam,hand}
     conn: null, roster: [], sid: "", attempts: 0, pingT: null,
     outCalls: new Map(), inCalls: new Map(), tiles: new Map(),
-    hand: false, ended: false, wake: null
+    hand: false, ended: false, wake: null, mirrorOn: true, tMirror: false, calcState: null
   };
   const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   let tab = "chat", unread = 0;
@@ -112,6 +112,17 @@
   }
 
   /* ---------- الصفحات والصور والحفظ ---------- */
+  /* ---------- عكس صورة الكاميرا الأمامية (كالمرآة) ---------- */
+  const effMirror = () => S.mirrorOn && S.facing === "user";
+  function applyMirror() { const v = $("#mainVideo"); if (v) v.classList.toggle("mirror", S.role === "teacher" ? effMirror() : !!S.tMirror); }
+  /* ---------- الآلة الحاسبة ---------- */
+  function showCalcShow(x, r) { const e = $("#calcShow"); e.hidden = false; $("#csX").textContent = x; $("#csR").textContent = r ? "= " + r : ""; }
+  function hideCalcShow() { $("#calcShow").hidden = true; }
+  const calc = new IrtaqyCalc({
+    host: $("#layout"),
+    onShow: (x, r) => { if (S.role !== "teacher") return; S.calcState = { x, r }; showCalcShow(x, r); broadcast({ t: "calc", x, r }); },
+    onClose: () => { if (S.role !== "teacher") return; S.calcState = null; hideCalcShow(); broadcast({ t: "calc", off: 1 }); }
+  });
   function updatePageUI() {
     const b = S.board; if (!b) return;
     $("#pageChip").textContent = (b.pi + 1) + "/" + b.pages.length;
@@ -294,6 +305,7 @@
       const hasV = S.local && S.local.getVideoTracks().length;
       [prow(B.penOnly ? "✍ قلم فقط: مفعّل" : "✍ قلم فقط (يتجاهل اللمس)", () => { B.setPenOnly(!B.penOnly); refreshPop(); }, { on: B.penOnly }),
         hasV && prow(camOn() ? "📷 الكاميرا تعمل" : "🚫 الكاميرا متوقفة", () => { toggleTrack("video"); refreshPop(); }),
+        hasV && prow(S.mirrorOn ? "↔ عكس صورتي كالمرآة: مفعّل" : "↔ عكس صورتي كالمرآة: متوقف", () => { S.mirrorOn = !S.mirrorOn; applyMirror(); broadcast({ t: "mirror", on: effMirror() }); refreshPop(); }, { on: S.mirrorOn }),
         hasV && prow("🔄 قلب الكاميرا", flipCamera),
         prow("📤 دعوة التلاميذ", invite), prow("💾 حفظ الصفحة كصورة", saveImage),
         prow("🧹 مسح رسوم التلاميذ", () => { B.sClear(); closePop(); }),
@@ -342,7 +354,7 @@
       const v = $("#mainVideo"); v.muted = true;
       if (S.local && S.local.getTracks().length) { v.srcObject = S.local; safePlay(v); }
       $("#pip").classList.toggle("novid", !(S.local && S.local.getVideoTracks().length));
-      $("#pipLabel").textContent = "أنت";
+      $("#pipLabel").textContent = "أنت"; applyMirror();
       sys("الحصة جاهزة. شارك الرمز " + S.code + " مع تلاميذك.");
     } else { setTab("chat"); }
     updatePageUI(); renderBar(); renderPeople(); keepAwake(); window.scrollTo(0, 0);
@@ -447,7 +459,7 @@
         if (S.students.size >= C.MAX_STUDENTS) { try { conn.send({ t: "full" }); } catch (e) {} setTimeout(() => conn.close(), 500); return; }
         const name = String(m.name || "تلميذ").slice(0, 30);
         S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, ask: null, done: false, color: SCOL[S.students.size % SCOL.length] });
-        conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList() });
+        conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList(), mirror: effMirror(), calc: S.calcState });
         if (S.local && S.local.getTracks().length) {
           S.outCalls.set(conn.peer, S.peer.call(conn.peer, S.local, { metadata: { kind: "teacher" } }));
         }
@@ -526,7 +538,7 @@
     try {
       ns = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: next }, width: { ideal: Q.width }, height: { ideal: Q.height }, frameRate: { ideal: Q.frameRate } } });
     } catch (e) { return toast("تعذر تبديل الكاميرا"); }
-    S.facing = next;
+    S.facing = next; applyMirror(); broadcast({ t: "mirror", on: effMirror() });
     const nt = ns.getVideoTracks()[0], old = S.local.getVideoTracks()[0];
     nt.enabled = old.enabled;
     S.outCalls.forEach((call) => {
@@ -603,6 +615,7 @@
         S.attempts = 0; S.roster = (m.roster || []).filter((r) => r.id !== S.peer.id); legendFrom(m.roster);
         if (!S.board) enterRoom();
         S.board.load(m.state); setStatus("ok"); renderPeople();
+        S.tMirror = !!m.mirror; applyMirror(); if (m.calc) showCalcShow(m.calc.x, m.calc.r); else hideCalcShow();
         S.askBox = null; showAns(null); S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); updateNote(); renderBar();
         sys("انضممت إلى حصة " + (m.teacher || "الأستاذ"));
         break;
@@ -617,6 +630,8 @@
         [...S.tiles.keys()].forEach((id) => { if (!S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
       case "react": showReact(m.e); break;
+      case "mirror": S.tMirror = !!m.on; applyMirror(); break;
+      case "calc": if (m.off) hideCalcShow(); else showCalcShow(String(m.x || "").slice(0, 80), String(m.r || "").slice(0, 40)); break;
       case "ask":
         if (m.on) { S.askBox = String(m.box); S.board.setHighlight(S.askBox); showAns("ask"); }
         else { S.askBox = null; showAns(null); }
@@ -710,6 +725,7 @@
     broadcast({ t: "end" }); setTimeout(() => cleanup(), 400);
   };
   $("#btnLeave").onclick = () => { if (confirm("مغادرة الحصة؟")) { S.ended = true; cleanup(); } };
+  $("#btnCalc").onclick = () => calc.toggle();
   $("#pip").onclick = () => $("#pip").classList.toggle("big");
   $("#tapPlay").onclick = () => { document.querySelectorAll("#room video").forEach((v) => v.play().catch(() => {})); $("#tapPlay").hidden = true; };
   document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
