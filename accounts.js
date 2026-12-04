@@ -62,7 +62,7 @@
     if (!email || password.length < 6) return toast("أدخل بريداً صحيحاً وكلمة سر من 6 أحرف أو أكثر");
     if (reg) {
       const full_name = $("#aName").value.trim(); if (!full_name) return toast("اكتب اسمك");
-      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name, phone: $("#aPhone").value.trim(), role: $("#aRole").value } } });
+      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, data: { full_name, phone: $("#aPhone").value.trim(), role: $("#aRole").value } } });
       if (error) return E(error);
       if (!data.session) return toast("تم إنشاء الحساب. افتح بريدك لتأكيده ثم سجّل الدخول.");
     } else {
