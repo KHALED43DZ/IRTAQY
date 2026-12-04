@@ -79,19 +79,23 @@
     if (p.error) return E(p.error);
     me = p.data;
     if (me.role === "teacher") { const t = await sb.from("teachers").select("*").eq("id", me.id).single(); if (t.error) return E(t.error); tch = t.data; }
-    go("dash"); me.role === "teacher" ? renderTeacher() : renderStudent();
+    go("dash"); me.role === "admin" ? renderAdmin() : me.role === "teacher" ? renderTeacher() : renderStudent();
   }
+  const daysLeft = (d) => Math.ceil((new Date(d) - new Date(today())) / 864e5);
   const card = (title, ...kids) => h("section", { class: "card" }, h("h3", {}, title), ...kids);
 
   async function renderTeacher() {
-    const [s, f] = await Promise.all([
+    const [s, f, at] = await Promise.all([
       sb.from("subscriptions").select("*").eq("teacher_id", me.id).order("created_at", { ascending: false }),
-      sb.from("fee_settlements").select("*").eq("teacher_id", me.id)]);
+      sb.from("fee_settlements").select("*").eq("teacher_id", me.id),
+      sb.from("attendance").select("*").eq("teacher_id", me.id).order("day", { ascending: false }).limit(80)]);
     const subs = s.data || [], pend = subs.filter((x) => x.status === "pending"), act = subs.filter((x) => x.status === "active");
     const gross = sum(act, "amount_dzd"), fee = sum(act, "fee_dzd"), paid = sum(f.data || [], "amount_dzd");
+    const soon = act.filter((x) => x.ends_on >= today() && daysLeft(x.ends_on) <= 5);
+    const days = {}; (at.data || []).forEach((r) => { (days[r.day] = days[r.day] || []).push(r.student_name); });
     const link = location.origin + location.pathname + "?t=" + tch.room_code;
     const verify = async (tk) => { if (!tk) return null; const { data } = await sb.rpc("redeem_ticket", { p_ticket: tk }); return data || null; };
-    const body = $("#dashBody"); body.replaceChildren(
+    const body = $("#dashBody"); body.replaceChildren(...[
       h("p", { class: "hint" }, "مرحباً " + me.full_name),
       card("غرفتي الدائمة", h("p", { class: "bigcode" }, tch.room_code),
         h("p", { class: "hint" }, "هذا الرمز ثابت. التلاميذ المشتركون فقط (أو الجميع إن فعّلت الغرفة المفتوحة) يدخلون بحساباتهم."),
@@ -102,16 +106,18 @@
         h("div", {}, h("b", {}, x.student_name), h("small", {}, x.months + " شهر · " + dzd(x.amount_dzd) + " · مرجع الدفع: " + (x.payment_ref || "—"))),
         h("button", { class: "btn primary sm", onclick: () => decide(x.id, true) }, "تأكيد الدفع"),
         h("button", { class: "btn light sm", onclick: () => decide(x.id, false) }, "رفض"))) : h("p", { class: "hint" }, "لا توجد طلبات.")),
+      soon.length ? card("⚠️ اشتراكات تنتهي قريباً (" + soon.length + ")", soon.map((x) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, x.student_name), h("small", {}, "ينتهي بعد " + daysLeft(x.ends_on) + " يوم (" + x.ends_on + ")"))))) : null,
       card("المشتركون", act.length ? act.map((x) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, x.student_name), h("small", {}, (x.ends_on >= today() ? "ساري حتى " : "انتهى في ") + x.ends_on)))) : h("p", { class: "hint" }, "لا يوجد مشتركون بعد.")),
       card("الحسابات", h("p", {}, "إجمالي الاشتراكات المؤكدة: ", h("b", {}, dzd(gross))),
         h("p", {}, "نسبة المنصة " + tch.fee_pct + "%: ", h("b", {}, dzd(fee))),
         h("p", {}, "ما سددته للمنصة: ", h("b", {}, dzd(paid))),
         h("p", {}, "المتبقي عليك: ", h("b", {}, dzd(fee - paid)))),
+      card("سجل الحضور", Object.keys(days).length ? Object.keys(days).slice(0, 10).map((d) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, d + " · " + days[d].length + " حاضر"), h("small", {}, days[d].join("، "))))) : h("p", { class: "hint" }, "لا يوجد حضور مسجل بعد.")),
       card("ملفي وبيانات الدفع", field("المادة", "pSub", { value: tch.subject || "" }), field("المستوى", "pLvl", { value: tch.level || "" }),
         field("سعر الشهر (دج)", "pPrice", { type: "number", value: tch.price_dzd }),
         field("بيانات الدفع (رقم بريدي موب RIP أو CCP أو غيره)", "pPay", { value: tch.payment_info || "" }),
         h("label", { class: "chk" }, h("input", { type: "checkbox", id: "pOpen", ...(tch.open_room ? { checked: "" } : {}) }), "غرفة مفتوحة لكل المسجلين (حصة تجريبية)"),
-        h("button", { class: "btn dark", onclick: saveProfile }, "حفظ")));
+        h("button", { class: "btn dark", onclick: saveProfile }, "حفظ"))].filter(Boolean));
   }
   async function saveProfile() {
     const u = { subject: $("#pSub").value.trim(), level: $("#pLvl").value.trim(), price_dzd: Math.max(0, +$("#pPrice").value | 0), payment_info: $("#pPay").value.trim(), open_room: $("#pOpen").checked };
@@ -123,6 +129,34 @@
     const { error } = await sb.rpc("decide_subscription", { p_id: id, p_ok: ok }); if (error) return E(error); renderTeacher();
   }
 
+  /* ---------- المدير ---------- */
+  async function renderAdmin() {
+    const [t, s, f] = await Promise.all([sb.from("teachers").select("*, profiles(full_name, phone)"),
+      sb.from("subscriptions").select("*").order("created_at", { ascending: false }), sb.from("fee_settlements").select("*")]);
+    if (t.error) return E(t.error);
+    const teachers = t.data || [], subs = s.data || [], sets = f.data || [], act = subs.filter((x) => x.status === "active");
+    const by = (id) => { const a = act.filter((x) => x.teacher_id === id), fee = sum(a, "fee_dzd"), paid = sum(sets.filter((x) => x.teacher_id === id), "amount_dzd"); return { n: a.length, gross: sum(a, "amount_dzd"), fee, paid, bal: fee - paid }; };
+    const tot = { gross: sum(act, "amount_dzd"), fee: sum(act, "fee_dzd"), paid: sum(sets, "amount_dzd") }, name = (id) => { const x = teachers.find((y) => y.id === id); return x && x.profiles ? x.profiles.full_name : "—"; };
+    const body = $("#dashBody"); body.replaceChildren(
+      h("p", { class: "hint" }, "لوحة المدير · " + me.full_name),
+      card("ملخص المنصة", h("p", {}, "الأساتذة: ", h("b", {}, teachers.length), " · الاشتراكات الفعالة: ", h("b", {}, act.length)),
+        h("p", {}, "إجمالي الاشتراكات: ", h("b", {}, dzd(tot.gross))), h("p", {}, "نسبة المنصة المستحقة: ", h("b", {}, dzd(tot.fee))),
+        h("p", {}, "ما سُدِّد لك: ", h("b", {}, dzd(tot.paid))), h("p", {}, "المتبقي لك على الأساتذة: ", h("b", {}, dzd(tot.fee - tot.paid)))),
+      ...teachers.map((x) => { const k = by(x.id);
+        return card((x.profiles ? x.profiles.full_name : "أستاذ") + " · " + x.room_code,
+          h("p", { class: "hint" }, [x.subject, x.level].filter(Boolean).join(" · ") + (x.profiles && x.profiles.phone ? " · " + x.profiles.phone : "")),
+          h("p", {}, "فعالة: " + k.n + " · الإجمالي: " + dzd(k.gross)), h("p", {}, "نسبتك: " + dzd(k.fee) + " · سدّد: " + dzd(k.paid) + " · المتبقي: ", h("b", {}, dzd(k.bal))),
+          h("label", {}, "نسبة المنصة % (تسري على الاشتراكات الجديدة)", h("input", { type: "number", min: 0, max: 100, id: "fee-" + x.id, value: x.fee_pct })),
+          h("div", { class: "rowx" }, h("button", { class: "btn dark sm", onclick: async () => {
+            const { error } = await sb.rpc("admin_set_fee", { p_teacher: x.id, p_pct: +$("#fee-" + x.id).value | 0 }); if (error) return E(error); toast("تم حفظ النسبة"); } }, "حفظ النسبة"),
+            h("button", { class: "btn primary sm", onclick: async () => {
+              const v = +prompt("المبلغ الذي سدّده الأستاذ (دج):") | 0; if (v <= 0) return; const note = prompt("ملاحظة (اختياري):") || "";
+              const { error } = await sb.from("fee_settlements").insert({ teacher_id: x.id, amount_dzd: v, note }); if (error) return E(error); toast("سُجِّلت التسوية"); renderAdmin(); } }, "تسجيل تسوية")));
+      }),
+      card("آخر الاشتراكات", subs.slice(0, 15).map((x) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, (x.student_name || "—") + " ← " + name(x.teacher_id)), h("small", {}, dzd(x.amount_dzd) + " · " + x.status + " · " + (x.created_at || "").slice(0, 10))))))
+    );
+  }
+
   /* ---------- التلميذ ---------- */
   function joinRoom(code, tid) {
     window.IRTAQY_APP.student(code, me.full_name, async () => { const { data, error } = await sb.rpc("get_ticket", { p_teacher: tid }); if (error) throw error; return data; });
@@ -130,8 +164,12 @@
   async function renderStudent() {
     const { data } = await sb.from("subscriptions").select("*, teachers(room_code, profiles(full_name))").eq("student_id", me.id).order("created_at", { ascending: false });
     const subs = data || [], label = { pending: "بانتظار تأكيد الأستاذ", active: "فعال", rejected: "مرفوض" };
-    const body = $("#dashBody"); body.replaceChildren(
+    const ending = subs.filter((x) => x.status === "active" && x.ends_on >= today() && daysLeft(x.ends_on) <= 5);
+    const body = $("#dashBody"); body.replaceChildren(...[
       h("p", { class: "hint" }, "مرحباً " + me.full_name),
+      ending.length ? card("⚠️ اشتراك ينتهي قريباً", ending.map((x) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, x.teachers && x.teachers.profiles ? x.teachers.profiles.full_name : "أستاذ"), h("small", {}, "ينتهي بعد " + daysLeft(x.ends_on) + " يوم")),
+        h("button", { class: "btn primary sm", onclick: () => { $("#findCode").value = x.teachers.room_code; findTeacher(); $("#found").scrollIntoView({ behavior: "smooth" }); } }, "تجديد")))) : null,
+      card("دليل الأساتذة", h("label", {}, "ابحث بالمادة أو الاسم أو المستوى", h("input", { id: "dirQ", oninput: renderDir, placeholder: "مثال: رياضيات" })), h("div", { id: "dirList" })),
       card("ابحث عن أستاذ", h("label", {}, "رمز غرفة الأستاذ", h("input", { id: "findCode", maxlength: 6, class: "codein", value: (inviteT || "").toUpperCase() })),
         h("button", { class: "btn dark", onclick: findTeacher }, "بحث"), h("div", { id: "found" })),
       card("اشتراكاتي", subs.length ? subs.map((x) => {
@@ -139,8 +177,18 @@
         return h("div", { class: "rowx" }, h("div", {}, h("b", {}, t && t.profiles ? t.profiles.full_name : "أستاذ"),
           h("small", {}, (valid ? "فعال حتى " + x.ends_on : x.status === "active" ? "انتهى في " + x.ends_on : label[x.status]))),
           valid && h("button", { class: "btn primary sm", onclick: () => joinRoom(t.room_code, x.teacher_id) }, "دخول الحصة"));
-      }) : h("p", { class: "hint" }, "لا توجد اشتراكات بعد.")));
-    if (inviteT) findTeacher();
+      }) : h("p", { class: "hint" }, "لا توجد اشتراكات بعد."))].filter(Boolean));
+    loadDir(); if (inviteT) findTeacher();
+  }
+  let dirData = [];
+  async function loadDir() { const { data } = await sb.from("teachers").select("*, profiles(full_name)"); dirData = data || []; renderDir(); }
+  function renderDir() {
+    const box = $("#dirList"); if (!box) return; box.replaceChildren();
+    const q = (($("#dirQ") && $("#dirQ").value) || "").trim().toLowerCase();
+    const list = dirData.filter((t) => !q || [t.profiles && t.profiles.full_name, t.subject, t.level].join(" ").toLowerCase().includes(q)).slice(0, 30);
+    if (!list.length) return void box.append(h("p", { class: "hint" }, dirData.length ? "لا نتائج." : "لا يوجد أساتذة بعد."));
+    list.forEach((t) => box.append(h("div", { class: "rowx" }, h("div", {}, h("b", {}, t.profiles ? t.profiles.full_name : "أستاذ"), h("small", {}, ([t.subject, t.level].filter(Boolean).join(" · ") || "—") + " · " + dzd(t.price_dzd) + "/شهر")),
+      h("button", { class: "btn light sm", onclick: () => { $("#findCode").value = t.room_code; findTeacher(); $("#found").scrollIntoView({ behavior: "smooth" }); } }, "عرض"))));
   }
   async function findTeacher() {
     const code = $("#findCode").value.trim().toUpperCase(), box = $("#found"); box.replaceChildren();

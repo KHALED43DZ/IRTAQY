@@ -1,5 +1,5 @@
 /* إرتقِ — عامل خدمة بسيط: الشبكة أولاً (حتى تصل التحديثات فوراً) مع نسخة احتياطية عند انقطاع الإنترنت */
-const V = "irtaqy-2.7.0";
+const V = "irtaqy-2.8.0";
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
