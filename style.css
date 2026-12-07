@@ -261,3 +261,10 @@ html,body{max-width:100%;overflow-x:hidden}
 @media (max-height:480px){.calc-k button{height:32px;font-size:1rem}.calc-d{min-height:50px}}
 #mainVideo.mirror{transform:scaleX(-1)}
 .tile video{transform:scaleX(-1)}
+
+/* ===== v2.9: النسخة المدفوعة ===== */
+.modal{position:absolute;inset:0;z-index:200;background:#0A1A20CC;display:grid;place-items:center;padding:16px}
+.modal[hidden]{display:none!important}
+.mbox{background:#fff;color:var(--ink);border-radius:16px;padding:18px;max-width:340px;box-shadow:0 12px 36px #0008}
+.mbox h3{margin:0 0 8px}
+.mbox p{margin:0 0 14px;line-height:1.7}

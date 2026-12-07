@@ -14,7 +14,7 @@
   if (!(C.SUPABASE_URL && C.SUPABASE_KEY && window.supabase)) { $("#btnAccount").hidden = true; $("#acctNote").hidden = false; return; }
 
   const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY);
-  const MSG = { "Invalid login credentials": "البريد أو كلمة السر غير صحيحة", "pending exists": "لديك طلب قيد الانتظار عند هذا الأستاذ", "no access": "لا يوجد اشتراك فعال", "User already registered": "هذا البريد مسجل مسبقاً" };
+  const MSG = { "Invalid login credentials": "البريد أو كلمة السر غير صحيحة", "pending exists": "لديك طلب قيد الانتظار", "no access": "لا يوجد اشتراك فعال", "User already registered": "هذا البريد مسجل مسبقاً" };
   const E = (e) => toast(MSG[e && e.message] || (e && e.message) || "حدث خطأ");
   const dzd = (n) => (n || 0).toLocaleString("en-US") + " دج";
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
@@ -84,11 +84,36 @@
   const daysLeft = (d) => Math.ceil((new Date(d) - new Date(today())) / 864e5);
   const card = (title, ...kids) => h("section", { class: "card" }, h("h3", {}, title), ...kids);
 
+  function upgradeForm(cfg) {
+    const pm = +cfg.price_monthly, py = +cfg.price_yearly;
+    return h("div", {}, h("p", {}, "الأسعار: ", h("b", {}, (pm ? dzd(pm) + " شهرياً" : "الشهري يُحدَّد قريباً") + " · " + (py ? dzd(py) + " سنوياً" : "السنوي يُحدَّد قريباً"))),
+      cfg.pay_info ? h("p", { class: "pay" }, "ادفع على: " + cfg.pay_info) : null,
+      h("label", {}, "الخطة", h("select", { id: "upPlan" }, h("option", { value: "monthly" }, "شهرية"), h("option", { value: "yearly" }, "سنوية"))),
+      field("رقم عملية الدفع", "upRef", { maxlength: 80 }),
+      h("button", { class: "btn primary", onclick: async () => {
+        if (!pm && !py) return toast("لم تُحدَّد الأسعار بعد");
+        const { error } = await sb.rpc("request_upgrade", { p_plan: $("#upPlan").value, p_ref: $("#upRef").value.trim() });
+        if (error) return E(error); toast("أُرسل طلب الترقية. سيُفعَّل بعد التأكد من الدفع."); renderTeacher();
+      } }, "طلب تفعيل النسخة المدفوعة"));
+  }
+  function planCard(cfg, premium, left, ups) {
+    const fmt = (x) => Math.floor(x / 3600) + " س " + Math.floor((x % 3600) / 60) + " د", pend = (ups || []).find((u) => u.status === "pending");
+    if (premium) { const d = daysLeft(tch.plan_until);
+      return card("خطتي", h("p", {}, "✓ النسخة المدفوعة حتى ", h("b", {}, tch.plan_until)), d <= 7 ? h("p", { class: "pay" }, "تنتهي بعد " + d + " يوم. جدّد قبل انتهائها.") : null,
+        pend ? h("p", { class: "hint" }, "طلب التجديد قيد المراجعة.") : upgradeForm(cfg)); }
+    return card("خطتي", h("p", {}, "النسخة المجانية: تلميذ واحد في الحصة."),
+      h("p", { class: "hint" }, left > 0 ? "تجربة رسم التلاميذ وكتابتهم: متبقي " + fmt(left) + " من 4 ساعات عمل مع التلميذ." : "انتهت التجربة: رسم التلاميذ وكتابتهم ضمن النسخة المدفوعة 🔒"),
+      pend ? h("p", { class: "pay" }, "طلب الترقية قيد المراجعة. سيُفعَّل بعد التأكد من الدفع.") : upgradeForm(cfg));
+  }
   async function renderTeacher() {
-    const [s, f, at] = await Promise.all([
+    const [s, f, at, se, up] = await Promise.all([
       sb.from("subscriptions").select("*").eq("teacher_id", me.id).order("created_at", { ascending: false }),
       sb.from("fee_settlements").select("*").eq("teacher_id", me.id),
-      sb.from("attendance").select("*").eq("teacher_id", me.id).order("day", { ascending: false }).limit(80)]);
+      sb.from("attendance").select("*").eq("teacher_id", me.id).order("day", { ascending: false }).limit(80),
+      sb.from("settings").select("*"),
+      sb.from("upgrade_requests").select("*").eq("teacher_id", me.id).order("created_at", { ascending: false }).limit(3)]);
+    const cfg = {}; (se.data || []).forEach((r) => (cfg[r.key] = r.value));
+    const premium = !!(tch.plan_until && tch.plan_until >= today()), left = Math.max(0, 14400 - (tch.trial_seconds || 0));
     const subs = s.data || [], pend = subs.filter((x) => x.status === "pending"), act = subs.filter((x) => x.status === "active");
     const gross = sum(act, "amount_dzd"), fee = sum(act, "fee_dzd"), paid = sum(f.data || [], "amount_dzd");
     const soon = act.filter((x) => x.ends_on >= today() && daysLeft(x.ends_on) <= 5);
@@ -97,10 +122,16 @@
     const verify = async (tk) => { if (!tk) return null; const { data } = await sb.rpc("redeem_ticket", { p_ticket: tk }); return data || null; };
     const body = $("#dashBody"); body.replaceChildren(...[
       h("p", { class: "hint" }, "مرحباً " + me.full_name),
+      planCard(cfg, premium, left, up.data),
       card("غرفتي الدائمة", h("p", { class: "bigcode" }, tch.room_code),
         h("p", { class: "hint" }, "هذا الرمز ثابت. التلاميذ المشتركون فقط (أو الجميع إن فعّلت الغرفة المفتوحة) يدخلون بحساباتهم."),
         h("label", {}, "جودة الفيديو", h("select", { id: "dQ" }, h("option", { value: "low" }, "منخفضة (موصى بها)"), h("option", { value: "mid" }, "متوسطة"), h("option", { value: "audio" }, "صوت فقط"))),
-        h("button", { class: "btn primary", onclick: () => window.IRTAQY_APP.teacher(tch.room_code, me.full_name, $("#dQ").value, verify) }, "▶ ابدأ الحصة"),
+        h("button", { class: "btn primary", onclick: async () => {
+          const r = await sb.from("teachers").select("*").eq("id", me.id).single(); if (r.data) tch = r.data;
+          const plan = { premium: !!(tch.plan_until && tch.plan_until >= today()), used: tch.trial_seconds || 0, total: 14400,
+            report: async (sec) => { const { data, error } = await sb.rpc("add_trial_seconds", { p_sec: sec }); if (error) throw error; return data; } };
+          window.IRTAQY_APP.teacher(tch.room_code, me.full_name, $("#dQ").value, verify, plan);
+        } }, "▶ ابدأ الحصة"),
         h("button", { class: "btn light", onclick: async () => { try { await navigator.clipboard.writeText(link); toast("تم نسخ رابط الدعوة"); } catch (e) { prompt("انسخ الرابط:", link); } } }, "نسخ رابط التسجيل للتلاميذ")),
       card("طلبات الاشتراك (" + pend.length + ")", pend.length ? pend.map((x) => h("div", { class: "rowx" },
         h("div", {}, h("b", {}, x.student_name), h("small", {}, x.months + " شهر · " + dzd(x.amount_dzd) + " · مرجع الدفع: " + (x.payment_ref || "—"))),
@@ -131,8 +162,10 @@
 
   /* ---------- المدير ---------- */
   async function renderAdmin() {
-    const [t, s, f] = await Promise.all([sb.from("teachers").select("*, profiles(full_name, phone)"),
-      sb.from("subscriptions").select("*").order("created_at", { ascending: false }), sb.from("fee_settlements").select("*")]);
+    const [t, s, f, se, up] = await Promise.all([sb.from("teachers").select("*, profiles(full_name, phone)"),
+      sb.from("subscriptions").select("*").order("created_at", { ascending: false }), sb.from("fee_settlements").select("*"),
+      sb.from("settings").select("*"), sb.from("upgrade_requests").select("*").order("created_at", { ascending: false }).limit(30)]);
+    const cfg = {}; (se.data || []).forEach((r) => (cfg[r.key] = r.value)); const ups = (up.data || []).filter((u) => u.status === "pending");
     if (t.error) return E(t.error);
     const teachers = t.data || [], subs = s.data || [], sets = f.data || [], act = subs.filter((x) => x.status === "active");
     const by = (id) => { const a = act.filter((x) => x.teacher_id === id), fee = sum(a, "fee_dzd"), paid = sum(sets.filter((x) => x.teacher_id === id), "amount_dzd"); return { n: a.length, gross: sum(a, "amount_dzd"), fee, paid, bal: fee - paid }; };
@@ -142,9 +175,19 @@
       card("ملخص المنصة", h("p", {}, "الأساتذة: ", h("b", {}, teachers.length), " · الاشتراكات الفعالة: ", h("b", {}, act.length)),
         h("p", {}, "إجمالي الاشتراكات: ", h("b", {}, dzd(tot.gross))), h("p", {}, "نسبة المنصة المستحقة: ", h("b", {}, dzd(tot.fee))),
         h("p", {}, "ما سُدِّد لك: ", h("b", {}, dzd(tot.paid))), h("p", {}, "المتبقي لك على الأساتذة: ", h("b", {}, dzd(tot.fee - tot.paid)))),
+      card("أسعار النسخة المدفوعة", field("السعر الشهري (دج)", "pM", { type: "number", value: cfg.price_monthly || "" }), field("السعر السنوي (دج)", "pY", { type: "number", value: cfg.price_yearly || "" }),
+        field("بيانات الدفع (RIP أو CCP)", "pP", { value: cfg.pay_info || "" }),
+        h("button", { class: "btn dark", onclick: async () => {
+          for (const [k, id] of [["price_monthly", "#pM"], ["price_yearly", "#pY"], ["pay_info", "#pP"]]) { const { error } = await sb.rpc("admin_set_setting", { p_key: k, p_value: $(id).value.trim() }); if (error) return E(error); }
+          toast("تم حفظ الأسعار");
+        } }, "حفظ الأسعار")),
+      card("طلبات الترقية (" + ups.length + ")", ups.length ? ups.map((u) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, name(u.teacher_id)), h("small", {}, (u.plan === "yearly" ? "سنوية" : "شهرية") + " · " + dzd(u.amount_dzd) + " · مرجع: " + (u.payment_ref || "—"))),
+        h("button", { class: "btn primary sm", onclick: async () => { if (!confirm("هل وصلك المبلغ؟")) return; const { error } = await sb.rpc("decide_upgrade", { p_id: u.id, p_ok: true }); if (error) return E(error); renderAdmin(); } }, "تأكيد"),
+        h("button", { class: "btn light sm", onclick: async () => { const { error } = await sb.rpc("decide_upgrade", { p_id: u.id, p_ok: false }); if (error) return E(error); renderAdmin(); } }, "رفض"))) : h("p", { class: "hint" }, "لا توجد طلبات.")),
       ...teachers.map((x) => { const k = by(x.id);
         return card((x.profiles ? x.profiles.full_name : "أستاذ") + " · " + x.room_code,
           h("p", { class: "hint" }, [x.subject, x.level].filter(Boolean).join(" · ") + (x.profiles && x.profiles.phone ? " · " + x.profiles.phone : "")),
+          h("p", { class: "hint" }, x.plan_until && x.plan_until >= today() ? "✓ مدفوعة حتى " + x.plan_until : "مجانية · التجربة المستعملة: " + Math.round((x.trial_seconds || 0) / 60) + " د"),
           h("p", {}, "فعالة: " + k.n + " · الإجمالي: " + dzd(k.gross)), h("p", {}, "نسبتك: " + dzd(k.fee) + " · سدّد: " + dzd(k.paid) + " · المتبقي: ", h("b", {}, dzd(k.bal))),
           h("label", {}, "نسبة المنصة % (تسري على الاشتراكات الجديدة)", h("input", { type: "number", min: 0, max: 100, id: "fee-" + x.id, value: x.fee_pct })),
           h("div", { class: "rowx" }, h("button", { class: "btn dark sm", onclick: async () => {

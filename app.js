@@ -52,6 +52,39 @@
   }
   document.addEventListener("pointerdown", () => { if (S.needUnmute) unmuteAll(); }, true);
   function setStatus(level) { const s = $("#status"); s.classList.toggle("ok", level === "ok"); s.classList.toggle("warn", level === "warn"); }
+  /* ---------- الخطة: مجانية (تلميذ واحد + تجربة) / مدفوعة ---------- */
+  const planLeft = () => (!S.plan || S.plan.premium ? Infinity : Math.max(0, S.plan.total - S.plan.used));
+  const premOK = () => planLeft() > 0;
+  const fmtT = (s) => Math.floor(s / 3600) + " س " + Math.floor((s % 3600) / 60) + " د";
+  function showUpgrade(kind, name) {
+    const guest = S.plan && S.plan.guest, add = guest ? " أنشئ حساباً ثم فعّل النسخة المدفوعة." : "";
+    $("#upText").textContent = (kind === "limit" ? "حاول «" + name + "» الانضمام، لكن النسخة المجانية تتّسع لتلميذ واحد في الحصة. لإضافة المزيد فعّل النسخة المدفوعة."
+      : kind === "trial" ? "انتهت فترة التجربة. رسم التلاميذ وكتابتهم على السبورة ضمن النسخة المدفوعة."
+      : "رسم التلاميذ وكتابتهم على السبورة ضمن النسخة المدفوعة.") + add;
+    $("#upModal").hidden = false;
+  }
+  function needPrem(kind) { if (premOK()) return false; showUpgrade(kind); return true; }
+  function planNote() {
+    const t = !S.plan ? "" : S.plan.premium ? "✓ النسخة المدفوعة"
+      : planLeft() > 0 ? "نسخة مجانية · تجربة رسم التلاميذ وكتابتهم: متبقي " + fmtT(planLeft())
+      : "نسخة مجانية · انتهت التجربة 🔒 (رسم التلاميذ وكتابتهم ضمن المدفوعة)";
+    return h("p", { class: "note", text: t });
+  }
+  function onTrialEnd() {
+    S.students.forEach((st) => {
+      if (st.draw) { st.draw = false; try { st.conn.send({ t: "perm", mic: st.mic, cam: st.cam, draw: false, color: st.color }); } catch (e) {} }
+      if (st.ask) { try { st.conn.send({ t: "ask", box: st.ask, on: false }); } catch (e) {} st.ask = null; }
+    });
+    closeAsk(); broadcastRoster(); renderPeople(); renderBar(); showUpgrade("trial");
+  }
+  function planTick() {
+    if (S.role !== "teacher" || !S.plan || S.plan.premium || S.students.size < 1 || planLeft() <= 0) return;
+    S.plan.used += 30; S.pend = (S.pend || 0) + 30;
+    if (S.plan.guest) lsSet("irtaqy_trial", S.plan.used);
+    else if (S.pend >= 60 && S.plan.report) { const sec = S.pend; S.pend = 0; S.plan.report(sec).then((t) => { if (typeof t === "number" && t > S.plan.used - 120) S.plan.used = Math.max(S.plan.used, t); }).catch(() => {}); }
+    renderPeople(); if (planLeft() <= 0) onTrialEnd();
+  }
+
   /* ---------- الحفظ التلقائي للحصة (الأستاذ) ---------- */
   const DB = {
     open() { return new Promise((res, rej) => { const r = indexedDB.open("irtaqy", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
@@ -70,7 +103,7 @@
   const lsGet = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 
   function cleanup(url) {
-    S.ended = true; clearInterval(S.pingT);
+    S.ended = true; clearInterval(S.pingT); clearInterval(S.planT);
     try { S.local && S.local.getTracks().forEach((t) => t.stop()); } catch (e) {}
     try { S.peer && S.peer.destroy(); } catch (e) {}
     try { S.wake && S.wake.release(); } catch (e) {}
@@ -261,7 +294,7 @@
         ib("redo", "إعادة", () => B.redo()),
         ib("zoom", "تكبير وتحريك", (b) => openPop("zoom", b), { pop: "zoom", on: B.vk > 1 }),
         ib("pages", "صفحات وصورة خلفية", (b) => openPop("pages", b), { pop: "pages" }),
-        B.page.boxes.length > 0 && ib("keyboard", S.ask ? "إيقاف كتابة الإجابات" : "إذن للجميع بكتابة الإجابة", askAll, { on: !!S.ask }),
+        B.page.boxes.length > 0 && ib("keyboard", S.ask ? "إيقاف كتابة الإجابات" : "إذن للجميع بكتابة الإجابة", askAll, { on: !!S.ask, bad: !premOK() && !S.ask }),
         ib("smile", "تشجيع", (b) => openPop("react", b), { pop: "react" }),
         hasMic && ib("mic", micOn() ? "إيقاف المايك" : "تشغيل المايك", () => toggleTrack("audio"), { on: micOn(), bad: !micOn() }),
         ib("users", "التلاميذ والدردشة", () => toggleSide("people")),
@@ -375,7 +408,7 @@
     $("#codeText").textContent = S.code;
     S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? (broadcast(m), scheduleSave()) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
-      applyTool(); setTab("people");
+      applyTool(); setTab("people"); clearInterval(S.planT); S.planT = setInterval(planTick, 30000);
       if (S.restore) { S.board.load(S.restore.state); S.restore = null; sys("تمت استعادة السبورة المحفوظة"); }
       const v = $("#mainVideo"); v.muted = true;
       if (S.local && S.local.getTracks().length) { v.srcObject = S.local; safePlay(v); }
@@ -390,15 +423,15 @@
   function renderPeople() {
     const box = $("#studentList"); box.replaceChildren();
     if (S.role === "teacher") {
-      $("#count").textContent = S.students.size; legendFrom(rosterList());
+      $("#count").textContent = S.students.size; legendFrom(rosterList()); box.append(planNote());
       if (!S.students.size) { box.append(h("p", { class: "muted", text: "لا يوجد تلاميذ بعد. أرسل لهم رمز الحصة." })); return; }
       [...S.students.entries()].sort((a, b) => b[1].hand - a[1].hand).forEach(([id, st]) => {
         box.append(h("div", { class: "row" + (st.hand ? " hand" : "") },
           h("span", { class: "nm", text: (st.hand ? "✋ " : "") + st.name }),
           h("button", { class: "chip" + (st.mic ? " on" : ""), title: "المايك", onclick: () => setPerm(id, "mic"), text: "🎤" }),
           h("button", { class: "chip" + (st.cam ? " on" : ""), title: "الكاميرا", onclick: () => setPerm(id, "cam"), text: "📷" }),
-          h("button", { class: "chip" + (st.draw ? " on" : ""), title: "الرسم على السبورة", onclick: () => setPerm(id, "draw"), text: "✏️" }),
-          h("button", { class: "chip" + (st.ask ? " on" : ""), title: "كتابة إجابة في الخانة", onclick: () => askStudent(id), text: "⌨️" }),
+          h("button", { class: "chip" + (st.draw ? " on" : ""), title: "الرسم على السبورة", onclick: () => setPerm(id, "draw"), text: premOK() ? "✏️" : "🔒" }),
+          h("button", { class: "chip" + (st.ask ? " on" : ""), title: "كتابة إجابة في الخانة", onclick: () => askStudent(id), text: premOK() ? "⌨️" : "🔒" }),
           h("button", { class: "chip danger", title: "إخراج", onclick: () => kick(id), text: "✕" })));
       });
     } else {
@@ -411,6 +444,7 @@
   function broadcastRoster() { broadcast({ t: "roster", list: rosterList() }); }
   function setPerm(id, key) {
     const st = S.students.get(id); if (!st) return;
+    if (key === "draw" && !st.draw && needPrem("draw")) return;
     st[key] = !st[key]; if (st.mic || st.cam || st.draw) st.hand = false;
     if (key === "draw" && !st.draw && S.board) S.board.sEnd(id);
     try { st.conn.send({ t: "perm", mic: st.mic, cam: st.cam, draw: st.draw, color: st.color }); } catch (e) {}
@@ -438,7 +472,8 @@
     if (!name) return homeErr("اكتب اسمك أولاً.");
     if (!navigator.mediaDevices || !window.Peer) return homeErr("المتصفح لا يدعم الاتصال المباشر أو أن الإنترنت غير متاح لتحميل المكتبات.");
     homeErr(""); busy(true);
-    S.role = "teacher"; S.name = name; lsSet("irtaqy_n", name);
+    S.role = "teacher"; S.name = name; lsSet("irtaqy_n", name); S.pend = 0;
+    S.plan = S.fixed && S.fixed.plan ? S.fixed.plan : { premium: false, guest: !S.fixed, used: S.fixed ? 0 : lsGet("irtaqy_trial") || 0, total: S.fixed ? 14400 : 1800 };
     S.saveKey = S.fixed ? "room:" + S.fixed.code : "guest"; S.rtry = 0; S.restore = null;
     const saved = await DB.get(S.saveKey);
     const has = (st) => st && st.pages && (st.pages.length > 1 || st.pages.some((p) => (p.strokes && p.strokes.length) || p.bg || (p.boxes && p.boxes.length) || (p.ss && p.ss.length)));
@@ -492,7 +527,12 @@
         }
         const sid = String(m.sid || conn.peer);
         for (const [id, s] of [...S.students]) if (s.sid === sid && id !== conn.peer) { try { s.conn.close(); } catch (e) {} dropStudent(id, true); }
-        if (S.students.size >= C.MAX_STUDENTS) { try { conn.send({ t: "full" }); } catch (e) {} setTimeout(() => conn.close(), 500); return; }
+        const maxS = S.plan && !S.plan.premium ? 1 : C.MAX_STUDENTS;
+        if (S.students.size >= maxS) {
+          try { conn.send({ t: "full", free: maxS === 1 }); } catch (e) {}
+          if (maxS === 1) showUpgrade("limit", String(m.name || "تلميذ").slice(0, 30));
+          setTimeout(() => conn.close(), 500); return;
+        }
         const name = String(m.name || "تلميذ").slice(0, 30);
         S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, ask: null, done: false, color: SCOL[S.students.size % SCOL.length] });
         conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList(), mirror: effMirror(), calc: S.calcState });
@@ -505,7 +545,7 @@
       else if (m.t === "sb" || m.t === "sm" || m.t === "se") { if (st.draw) relayDraw(conn.peer, st, m); }
       else if (m.t === "ans") {
         const box = String(m.box), text = String(m.text || "").trim().slice(0, 40);
-        if (!text || st.done || !((S.ask && S.ask.box === box) || st.ask === box)) return;
+        if (!premOK() || !text || st.done || !((S.ask && S.ask.box === box) || st.ask === box)) return;
         st.done = true; const ans = { id: conn.peer, box, n: st.name, c: st.color, t: text };
         if (!S.answers) S.answers = new Map(); S.answers.set(conn.peer, ans);
         try { conn.send({ t: "anslock", box }); } catch (e) {}
@@ -522,6 +562,7 @@
     conn.on("error", () => dropStudent(conn.peer));
   }
   function relayDraw(id, st, m) {
+    if (!premOK()) return;
     const B = S.board; let out;
     if (m.t === "sb") {
       const x = num(m.x), y = num(m.y); if (x == null || y == null) return;
@@ -536,6 +577,7 @@
   function curBox() { const B = S.board, bs = B.page.boxes; return bs.find((b) => b.id === B.selBox) || (bs.length === 1 ? bs[0] : null); }
   function askAll() {
     if (S.ask) return closeAsk();
+    if (needPrem("ask")) return;
     const b = curBox(); if (!b) return toast("اضغط على خانة بأداة الخانة لتحديدها أولاً");
     S.ask = { box: b.id }; S.answers = new Map();
     S.students.forEach((st) => { st.ask = null; st.done = false; });
@@ -549,6 +591,7 @@
   function askStudent(id) {
     const st = S.students.get(id); if (!st) return;
     if (st.ask) { try { st.conn.send({ t: "ask", box: st.ask, on: false }); } catch (e) {} st.ask = null; renderPeople(); return; }
+    if (needPrem("ask")) return;
     const b = curBox(); if (!b) return toast("اضغط على خانة بأداة الخانة لتحديدها أولاً");
     st.ask = b.id; st.done = false; if (S.answers) S.answers.delete(id);
     try { st.conn.send({ t: "ask", box: b.id, on: true }); } catch (e) {}
@@ -680,7 +723,7 @@
         break;
       case "chat": addChat({ name: String(m.name || ""), text: String(m.text || "") }); break;
       case "denied": fail("لا يملك حسابك اشتراكاً فعالاً مع هذا الأستاذ."); break;
-      case "full": fail("الحصة ممتلئة (الحد الأقصى " + C.MAX_STUDENTS + " تلاميذ)."); break;
+      case "full": fail(m.free ? "الحصة مكتملة في النسخة المجانية. سيدعوك الأستاذ عند توفر مقعد." : "الحصة ممتلئة (الحد الأقصى " + C.MAX_STUDENTS + " تلاميذ)."); break;
       case "kick": S.ended = true; alert("تم إخراجك من الحصة من طرف الأستاذ."); cleanup(); break;
       case "end": S.ended = true; alert("أنهى الأستاذ الحصة. شكراً لك."); cleanup(); break;
     }
@@ -762,6 +805,8 @@
     broadcast({ t: "end" }); DB.del(S.saveKey); S.saveKey = null; setTimeout(() => cleanup(), 400);
   };
   $("#btnLeave").onclick = () => { if (confirm("مغادرة الحصة؟")) { S.ended = true; cleanup(); } };
+  $("#upClose").onclick = () => ($("#upModal").hidden = true);
+  $("#upGo").onclick = () => { window.open(location.origin + location.pathname, "_blank"); $("#upModal").hidden = true; };
   $("#btnCalc").onclick = () => calc.toggle();
   $("#pip").onclick = () => $("#pip").classList.toggle("big");
   $("#tapPlay").onclick = unmuteAll;
@@ -781,7 +826,7 @@
 
   /* واجهة للحسابات (accounts.js) */
   window.IRTAQY_APP = {
-    teacher(code, name, quality, verify) { S.fixed = { code, verify }; $("#tName").value = name; $("#tQuality").value = quality; startTeacher(); },
+    teacher(code, name, quality, verify, plan) { S.fixed = { code, verify, plan }; $("#tName").value = name; $("#tQuality").value = quality; startTeacher(); },
     student(code, name, getTicket) { window.IRTAQY_APP.__acct = true; S.fixedStudent = true; S.getTicket = getTicket; $("#sName").value = name; $("#sCode").value = code; startStudent(); }
   };
   $("#btnStudent").onclick = () => { window.IRTAQY_APP.__acct = false; S.fixedStudent = false; S.getTicket = null; startStudent(); };
