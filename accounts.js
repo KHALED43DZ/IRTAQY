@@ -75,7 +75,7 @@
   async function boot() {
     const { data: { session } } = await sb.auth.getSession();
     if (!session) return go("home");
-    const p = await sb.from("profiles").select("*").eq("id", session.user.id).single();
+    const p = await sb.from("profiles").select("id, full_name, role").eq("id", session.user.id).single();
     if (p.error) return E(p.error);
     me = p.data;
     if (me.role === "teacher") { const t = await sb.from("teachers").select("*").eq("id", me.id).single(); if (t.error) return E(t.error); tch = t.data; }
@@ -159,9 +159,10 @@
 
   /* ---------- المدير ---------- */
   async function renderAdmin() {
-    const [t, s, se, up] = await Promise.all([sb.from("teachers").select("*, profiles(full_name, phone)"),
+    const [t, s, se, up, pr] = await Promise.all([sb.from("teachers").select("*, profiles(full_name)"),
       sb.from("subscriptions").select("*").order("created_at", { ascending: false }),
-      sb.from("settings").select("*"), sb.from("upgrade_requests").select("*").order("created_at", { ascending: false }).limit(200)]);
+      sb.from("settings").select("*"), sb.from("upgrade_requests").select("*").order("created_at", { ascending: false }).limit(200), sb.rpc("admin_phones")]);
+    const ph = {}; (Array.isArray(pr.data) ? pr.data : []).forEach((r) => (ph[r.uid] = r.phone));
     const cfg = {}; (se.data || []).forEach((r) => (cfg[r.key] = r.value)); const upAll = up.data || [], ups = upAll.filter((u) => u.status === "pending");
     if (t.error) return E(t.error);
     const teachers = t.data || [], subs = s.data || [], act = subs.filter((x) => x.status === "active");
@@ -182,7 +183,7 @@
         h("button", { class: "btn light sm", onclick: async () => { const { error } = await sb.rpc("decide_upgrade", { p_id: u.id, p_ok: false }); if (error) return E(error); renderAdmin(); } }, "رفض"))) : h("p", { class: "hint" }, "لا توجد طلبات.")),
       ...teachers.map((x) => { const k = by(x.id);
         return card((x.profiles ? x.profiles.full_name : "أستاذ") + " · " + x.room_code,
-          h("p", { class: "hint" }, [x.subject, x.level].filter(Boolean).join(" · ") + (x.profiles && x.profiles.phone ? " · " + x.profiles.phone : "")),
+          h("p", { class: "hint" }, [x.subject, x.level].filter(Boolean).join(" · ") + (ph[x.id] ? " · " + ph[x.id] : "")),
           h("p", { class: "hint" }, x.plan_until && x.plan_until >= today() ? "✓ مدفوعة حتى " + x.plan_until : "مجانية · التجربة المستعملة: " + Math.round((x.trial_seconds || 0) / 60) + " د"),
           h("p", {}, "اشتراكات تلاميذه الفعالة: " + k.n));
       }),

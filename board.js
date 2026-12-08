@@ -117,6 +117,7 @@ class IrtaqyBoard {
   }
   loadImg(p) {
     if (!p.bg || p.img) return;
+    if (typeof p.bg !== "string" || p.bg.length > 4e6 || !/^data:image\/(jpeg|png|webp|gif);base64,/.test(p.bg)) { p.bg = null; return; }   // لا نقبل إلا صوراً مضمّنة
     const im = new Image();
     im.onload = () => { p.img = im; if (this.page === p) this.compose(); };
     im.src = p.bg;

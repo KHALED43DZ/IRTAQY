@@ -515,6 +515,9 @@
   function onStudentConn(conn) {
     const onData = (m) => {
       if (!m || typeof m !== "object") return;
+      const now = Date.now(), rl = (conn._rl = conn._rl || { t: now, n: 0 });   // حماية من إغراق الرسائل
+      if (now - rl.t > 1000) { rl.t = now; rl.n = 0; }
+      if (++rl.n > 150) return;
       if (m.t === "ping") { try { conn.send({ t: "pong", ts: m.ts }); } catch (e) {} return; }
       const st = S.students.get(conn.peer);
       if (m.t === "hello") {
