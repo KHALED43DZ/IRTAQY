@@ -23,7 +23,7 @@
   <div class="verbar">
     <span>إرتقِ · IRTAQY</span>
     <button class="inst" hidden>⬇ تثبيت التطبيق</button>
-    <b id="verTop">الإصدار 2.9.2</b>
+    <b id="verTop">الإصدار 2.10.0</b>
   </div>
 
   <header class="hero">
@@ -78,6 +78,7 @@
           <li>الصفحة الأولى بيضاء دائماً. «إضافة صورة» (في قائمة 📄) تضعها في <b>صفحة جديدة</b> تكتب عليها دون أن تختلط بالسبورة البيضاء.</li>
           <li>إن انقطعت الصفحة أو أُعيد تحميلها فأعد «ابدأ الحصة»: سيعرض عليك التطبيق استعادة السبورة المحفوظة، ويعيد التلاميذ الاتصال تلقائياً.</li>
           <li><b>النسخة المجانية</b>: تلميذ واحد في الحصة، وتجربة رسم التلاميذ وكتابتهم على السبورة لمدة 4 ساعات عمل معهم (30 دقيقة في الحصة السريعة). بعدها، ولإدخال أكثر من تلميذ، فعّل النسخة المدفوعة من لوحتك.</li>
+          <li><b>أسئلة صح/خطأ</b> (أيقونة ؟ في السطر الثاني): اكتب أسئلتك قبل الحصة، كل سؤال في سطر مثل «الأرض كروية | صح»، وحدد مدة كل سؤال. امنح التلميذ إذن الإجابة بزر ✅ بجانب اسمه (أو «للجميع»)، ثم «ابدأ الأسئلة». يظهر السؤال لكل الحاضرين، ويضغط المسموح لهم ✓ أو ✗. أنت ترى عدد الإجابات، وبزر «كشف الجواب» يرى كل تلميذ نتيجته وحده، وفي النهاية مجموعه. (ضمن الميزات التفاعلية المقيدة بعد التجربة.)</li>
           <li>🧮 أعلى السبورة: آلة حاسبة عائمة (تُسحب من رأسها). عندما يستعملها الأستاذ تظهر عمليته على السبورة عند الجميع في مستطيل أبيض، وتختفي عند إغلاقها. أما التلميذ فيستعملها على شاشته فقط ولا يراها أحد.</li>
           <li>«العصا»: المس السبورة فتظهر عصا طرفها السميك عند إصبعك وتتحرك معه، ويراها التلاميذ مباشرة وتختفي عند رفع الإصبع.</li>
           <li>التكبير والتحريك بيدك وحدك (اقرص بإصبعين أو استعمل القائمة 🔍)، ويرى التلاميذ العرض نفسه مباشرة. أزرار 👏 👍 ❤️ 🔥 في قائمة 😊 تُظهر رموز تشجيع على شاشاتهم.</li>
@@ -147,6 +148,7 @@
             <button id="btnCalc" class="calcbtn" aria-label="الآلة الحاسبة" title="الآلة الحاسبة">🧮</button>
             <div id="calcShow" class="calcshow" hidden><div id="csX" class="cs-x"></div><div id="csR" class="cs-r"></div></div>
             <div id="legend" class="legend"></div>
+            <div id="qzBanner" class="qzbanner" hidden><b id="qzI"></b><div id="qzQ"></div><div id="qzT"></div></div>
             <div id="tiles" class="tiles"></div>
             <div class="floats" id="floats"></div>
             <button id="tapPlay" class="tapplay" hidden>🔊 اضغط لتفعيل الصوت</button>
@@ -155,6 +157,8 @@
         <div class="tools" id="tools"></div>
       </div>
       <p class="perm student-only" id="permNote" hidden></p>
+      <div class="ansbar qzans student-only" id="qzAns" hidden></div>
+      <div class="ansbar qzctl teacher-only" id="qzCtl" hidden><span id="qzInfo"></span><button class="btn primary sm" id="qzNext">كشف الجواب</button><button class="btn danger sm" id="qzStop">إنهاء</button></div>
       <form class="ansbar student-only" id="ansBar" hidden autocomplete="off">
         <span id="ansMsg">✍️ اكتب إجابتك في الخانة</span>
         <input id="ansInput" maxlength="40" placeholder="الإجابة">
@@ -180,6 +184,14 @@
       </div>
     </aside>
     <div class="pop" id="pop" hidden></div>
+    <div class="modal" id="qzModal" hidden><div class="mbox wide"><h3>الأسئلة السريعة (صح / خطأ)</h3>
+      <p class="note">اكتب كل سؤال في سطر ثم | ثم صح أو خطأ. مثال: الأرض كروية | صح</p>
+      <textarea id="qzText" class="qzta" placeholder="الأرض كروية | صح&#10;الشمس كوكب | خطأ"></textarea>
+      <label>مدة كل سؤال<select id="qzTimer"><option value="0">بدون مؤقت</option><option value="10">10 ثوانٍ</option><option value="15">15 ثانية</option><option value="20">20 ثانية</option><option value="30">30 ثانية</option><option value="60">60 ثانية</option></select></label>
+      <p class="note" id="qzMsg"></p>
+      <div class="prow"><button class="btn dark sm" id="qzSave">حفظ</button><button class="btn primary sm" id="qzStartBtn">ابدأ الأسئلة</button></div>
+      <div class="prow" style="margin-top:8px"><button class="btn light sm" id="qzAll">✅ السماح لجميع التلاميذ</button><button class="btn light sm" id="qzClose">إغلاق</button></div>
+    </div></div>
     <div class="modal" id="upModal" hidden><div class="mbox"><h3>النسخة المدفوعة</h3><p id="upText"></p><div class="prow"><button class="btn primary sm" id="upGo">تفعيل النسخة المدفوعة</button><button class="btn light sm" id="upClose">لاحقاً</button></div></div></div>
   </div>
 </main>

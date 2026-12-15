@@ -263,8 +263,25 @@ html,body{max-width:100%;overflow-x:hidden}
 .tile video{transform:scaleX(-1)}
 
 /* ===== v2.9: النسخة المدفوعة ===== */
-.modal{position:absolute;inset:0;z-index:200;background:#0A1A20CC;display:grid;place-items:center;padding:16px}
+.modal{position:absolute;inset:0;z-index:200;background:#0A1A20CC;display:grid;place-items:start center;padding:56px 16px 16px}
 .modal[hidden]{display:none!important}
 .mbox{background:#fff;color:var(--ink);border-radius:16px;padding:18px;max-width:340px;box-shadow:0 12px 36px #0008}
 .mbox h3{margin:0 0 8px}
 .mbox p{margin:0 0 14px;line-height:1.7}
+
+/* ===== v2.10: أسئلة صح/خطأ ===== */
+.layout.full .modal{place-items:center;padding:16px}
+.mbox.wide{width:min(92vw,440px)}
+.mbox label{margin-top:8px}
+.qzta{width:100%;min-height:150px;border:1.5px solid var(--line);border-radius:10px;padding:8px;font:inherit;direction:rtl;resize:vertical}
+.qzbanner{position:absolute;top:46px;left:50%;transform:translateX(-50%);width:min(76%,520px);background:#fff;border:3px solid var(--ink);border-radius:14px;padding:5px 12px;text-align:center;z-index:6;pointer-events:none;box-shadow:0 4px 14px #0004}
+.qzbanner[hidden]{display:none!important}
+.qzbanner b{font-size:.72rem;color:var(--muted)}
+#qzQ{font-weight:700;font-size:1rem;line-height:1.4}
+#qzT{font-size:.85rem;color:var(--green);font-weight:700}
+.qzans{justify-content:center;gap:10px}
+.qzbtn{flex:1;height:48px;font-size:1.2rem;border:0;border-radius:12px;color:#fff;font-weight:700;cursor:pointer}
+.qzbtn.t{background:var(--green)}.qzbtn.f{background:var(--red)}
+.qzt{font-weight:700}
+.qres.ok{color:#0B6B3B}.qres.bad{color:var(--red)}.qres.none{color:var(--muted)}
+.qzctl span{flex:1;font-weight:700;font-size:.85rem}
