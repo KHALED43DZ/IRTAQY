@@ -285,3 +285,15 @@ html,body{max-width:100%;overflow-x:hidden}
 .qzt{font-weight:700}
 .qres.ok{color:#0B6B3B}.qres.bad{color:var(--red)}.qres.none{color:var(--muted)}
 .qzctl span{flex:1;font-weight:700;font-size:.85rem}
+
+/* ===== v2.11: خط حيوي وأكبر للأسئلة ===== */
+.qzbanner{width:min(92%,700px);top:44px}
+.qzbanner b{font-size:.8rem}
+#qzQ{font-family:"Lalezar","Cairo",sans-serif;font-weight:400;font-size:clamp(1.25rem,min(5.4vw,7.5vh),2.3rem);line-height:1.25;color:#12263f}
+#qzT{font-family:"Lalezar","Cairo",sans-serif;font-weight:400;font-size:clamp(1.1rem,min(4.2vw,6vh),1.7rem)}
+.qzp{margin-top:2px}
+.qpub{display:inline-block;margin:2px 3px;padding:0 8px;border:1.5px solid var(--line);border-radius:99px;font-size:.85rem;font-weight:700;background:#fff}
+.qzbtn{font-family:"Lalezar","Cairo",sans-serif;font-weight:400;font-size:1.8rem;height:58px}
+.qzt{font-family:"Lalezar","Cairo",sans-serif;font-size:1.4rem}
+.qzans b{font-family:"Lalezar","Cairo",sans-serif;font-weight:400;font-size:1.3rem}
+.qzctl{flex-wrap:wrap}

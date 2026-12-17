@@ -21,7 +21,7 @@
     conn: null, roster: [], sid: "", attempts: 0, pingT: null,
     outCalls: new Map(), inCalls: new Map(), tiles: new Map(),
     hand: false, ended: false, wake: null, mirrorOn: true, tMirror: false, calcState: null,
-    qz: { items: [], timer: 20, i: -1, live: false, closed: false, revealed: false, ans: {}, score: {}, shown: 0, tmr: null }, qv: null, quizPerm: false, qzSum: null, qvT: null
+    qz: { items: [], timer: 20, i: -1, live: false, closed: false, revealed: false, ans: {}, score: {}, shown: 0, tmr: null, advT: null, pub: null, names: {}, cols: {} }, qv: null, quizPerm: false, qzSum: null, qvT: null
   };
   const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   let tab = "chat", unread = 0;
@@ -192,18 +192,30 @@
       renderBar();   // لتحديث تعطيل/تفعيل زرّي السابقة والتالية
     } else if (S.askBox && !b.page.boxes.some((x) => x.id === S.askBox)) { S.askBox = null; showAns(null); }
   }
-  function pickImage(file) {
-    if (!file) return;
-    const url = URL.createObjectURL(file), im = new Image();
-    im.onload = () => {
-      const k = Math.min(1, 1280 / Math.max(im.width, im.height));
-      const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      S.board.addPage(); S.board.setBg(c.toDataURL("image/jpeg", 0.72)); toast("أُضيفت الصورة في صفحة جديدة");
-    };
-    im.onerror = () => toast("تعذر قراءة هذه الصورة");
-    im.src = url;
+  function fileToJpeg(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 1280 / Math.max(im.width, im.height));
+        const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg", 0.72));
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error("img")); };
+      im.src = url;
+    });
+  }
+  async function pickImages(files) {
+    const all = [...(files || [])].filter((f) => /^image\//.test(f.type)), list = all.slice(0, 10);
+    if (!list.length) return toast("اختر صوراً فقط");
+    if (all.length > 10) toast("تُضاف أول 10 صور فقط");
+    const B = S.board, first = B.pages.length; let n = 0;
+    for (const f of list) {
+      try { const data = await fileToJpeg(f); B.addPage(); B.setBg(data); n++; toast("جارٍ الإضافة: " + n + " من " + list.length); }
+      catch (e) { toast("تعذرت قراءة إحدى الصور"); }
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    if (n) { B.go(first); toast("أُضيفت " + n + " صورة، كل واحدة في صفحة"); }
   }
   function saveImage() {
     if (!S.board) return;
@@ -355,7 +367,7 @@
     } else if (name === "pages") {
       [h("div", { class: "prow" }, prow("السابقة", () => B.go(B.pi - 1), { dis: B.pi === 0 }), h("b", { class: "sz" }, (B.pi + 1) + "/" + B.pages.length), prow("التالية", () => B.go(B.pi + 1), { dis: B.pi >= B.pages.length - 1 })),
         prow("＋ صفحة جديدة", () => B.addPage()),
-        prow("🖼 إضافة صورة (في صفحة جديدة)", () => $("#bgFile").click()),
+        prow("🖼 إضافة صور (حتى 10، كل صورة في صفحة)", () => $("#bgFile").click()),
         B.page.bg && prow("إزالة صورة هذه الصفحة", () => B.setBg(null))].filter(Boolean).forEach((x) => p.append(x));
     } else if (name === "box") {
       p.append(prow("🗑 حذف الخانة المحددة", () => { if (B.selBox) { B.removeBox(B.selBox); closePop(); } else toast("اضغط على خانة لتحديدها"); }, { red: true }),
@@ -468,7 +480,7 @@
     const st = S.students.get(id); if (!st) return;
     S.students.delete(id);
     [S.outCalls, S.inCalls].forEach((m) => { try { m.get(id) && m.get(id).close(); } catch (e) {} m.delete(id); });
-    removeTile(id); if (S.board) S.board.sEnd(id); broadcastRoster(); renderPeople();
+    removeTile(id); if (S.board) S.board.sEnd(id); broadcastRoster(); renderPeople(); if (S.qz && S.qz.live) { qzInfo(); qzCheck(); }
     if (!silent) sys(st.name + " غادر الحصة");
   }
 
@@ -554,7 +566,7 @@
       else if (m.t === "sb" || m.t === "sm" || m.t === "se") { if (st.draw) relayDraw(conn.peer, st, m); }
       else if (m.t === "qa") {
         const z = S.qz; if (!z.live || z.closed || !st.quiz || !premOK() || Number(m.i) !== z.i || z.ans[conn.peer] !== undefined) return;
-        z.ans[conn.peer] = !!m.v; try { conn.send({ t: "qack", i: z.i }); } catch (e) {} qzInfo();
+        z.ans[conn.peer] = !!m.v; try { conn.send({ t: "qack", i: z.i }); } catch (e) {} qzInfo(); qzCheck();
       }
       else if (m.t === "ans") {
         const box = String(m.box), text = String(m.text || "").trim().slice(0, 40);
@@ -605,7 +617,7 @@
   function qvClear() { clearInterval(S.qvT); S.qvT = null; }
   function qvStartFrom(o) {
     qvClear(); S.qzSum = null;
-    S.qv = { i: o.i | 0, n: o.n | 0, q: String(o.q || "").slice(0, 200), left: Math.max(0, +o.left || 0), closed: !!o.closed, answered: false, res: null, a: null };
+    S.qv = { i: o.i | 0, n: o.n | 0, q: String(o.q || "").slice(0, 200), left: Math.max(0, +o.left || 0), closed: !!o.closed, answered: false, res: null, a: null, pub: null };
     if (S.qv.left > 0 && !S.qv.closed) S.qvT = setInterval(() => {
       if (!S.qv || S.qv.closed) return qvClear();
       S.qv.left = Math.max(0, S.qv.left - 1); if (S.qv.left <= 0) { S.qv.closed = true; qvClear(); } renderQz();
@@ -616,6 +628,8 @@
     const b = $("#qzBanner"), v = S.qv; if (!b) return;
     if (!v) { b.hidden = true; return; }
     b.hidden = false; $("#qzI").textContent = "سؤال " + (v.i + 1) + " من " + v.n; $("#qzQ").textContent = v.q;
+    const P = $("#qzP"); P.replaceChildren();
+    (v.pub || []).forEach((x) => P.append(h("span", { class: "qpub" }, h("b", { style: "color:" + x.c, text: x.n }), " " + (x.v === true ? "✓ صح" : x.v === false ? "✗ خطأ" : "— لم يجب"))));
     $("#qzT").textContent = v.a != null ? "الجواب الصحيح: " + (v.a ? "✓ صح" : "✗ خطأ") : v.closed ? "انتهى الوقت" : v.left > 0 ? "⏱ " + v.left : "";
   }
   function renderQz() {
@@ -647,21 +661,21 @@
     const z = S.qz, c = $("#qzCtl"); if (!c) return; c.hidden = !z.live; if (!z.live) return;
     const P = qzParticipants(), got = P.filter(([id]) => z.ans[id] !== undefined).length, vals = Object.values(z.ans);
     $("#qzInfo").textContent = "س" + (z.i + 1) + "/" + z.items.length + " · أجاب " + got + "/" + P.length + " · صح " + vals.filter((x) => x === true).length + " · خطأ " + vals.filter((x) => x === false).length + (S.qv && S.qv.left > 0 && !z.closed ? " · ⏱ " + S.qv.left : "");
-    $("#qzNext").textContent = !z.revealed ? "كشف الجواب" : z.i + 1 >= z.items.length ? "إنهاء الأسئلة" : "السؤال التالي";
+    $("#qzNext").textContent = !z.revealed ? "كشف الجواب" : z.i + 1 >= z.items.length ? "إنهاء الأسئلة" : "التالي الآن";
   }
   function qzStart() {
     const z = S.qz; if (!z.items.length) return toast("اكتب أسئلتك أولاً");
     if (needPrem("quiz")) return;
     if (!qzParticipants().length) toast("لم تمنح أحداً إذن الإجابة بعد (✅ بجانب التلميذ أو «للجميع»)");
-    z.live = true; z.i = -1; z.shown = 0; z.score = {}; qzNext();
+    z.live = true; z.i = -1; z.shown = 0; z.score = {}; z.names = {}; z.cols = {}; qzNext();
   }
   function qzNext() {
-    const z = S.qz; clearInterval(z.tmr); z.i++;
+    const z = S.qz; clearInterval(z.tmr); clearTimeout(z.advT); z.i++;
     if (z.i >= z.items.length) return qzStop();
-    z.ans = {}; z.closed = false; z.revealed = false; const it = z.items[z.i];
-    S.qv = { i: z.i, n: z.items.length, q: it.q, left: z.timer, closed: false, a: null };
+    z.ans = {}; z.closed = false; z.revealed = false; z.pub = null; const it = z.items[z.i];
+    S.qv = { i: z.i, n: z.items.length, q: it.q, left: z.timer, closed: false, a: null, pub: null };
     broadcast({ t: "qz", on: true, i: z.i, n: z.items.length, q: it.q, left: z.timer });
-    if (z.timer > 0) z.tmr = setInterval(() => { S.qv.left--; renderBanner(); qzInfo(); if (S.qv.left <= 0) qzClose(); }, 1000);
+    if (z.timer > 0) z.tmr = setInterval(() => { S.qv.left--; renderBanner(); qzInfo(); if (S.qv.left <= 0) qzReveal(); }, 1000);
     renderQz(); qzInfo(); renderBar();
   }
   function qzClose() {
@@ -673,15 +687,47 @@
     qzClose(); z.revealed = true; z.shown++; const a = z.items[z.i].a;
     S.students.forEach((st, id) => {
       let res = null;
-      if (st.quiz) { const v = z.ans[id]; res = v === undefined ? "none" : v === a ? "ok" : "bad"; if (res === "ok") z.score[id] = (z.score[id] || 0) + 1; }
+      if (st.quiz) { const v = z.ans[id]; res = v === undefined ? "none" : v === a ? "ok" : "bad"; if (res === "ok") z.score[id] = (z.score[id] || 0) + 1; z.names[id] = st.name; z.cols[id] = st.color; }
       try { st.conn.send({ t: "qr", i: z.i, a, res }); } catch (e) {}
     });
     S.qv.a = a; renderBanner(); qzInfo();
+    clearTimeout(z.advT); z.advT = setTimeout(() => { if (z.live && z.revealed) qzNext(); }, 6000);   // السؤال التالي تلقائياً
+  }
+  function qzCheck() {
+    const z = S.qz; if (!z.live || z.revealed || z.i < 0) return;
+    const P = qzParticipants(); if (P.length && P.every(([id]) => z.ans[id] !== undefined)) qzReveal();   // أجاب الجميع: اعرض الجواب مباشرة
+  }
+  const qzList = () => qzParticipants().map(([id, st]) => ({ id, n: st.name, c: st.color, v: S.qz.ans[id] === undefined ? null : S.qz.ans[id] }));
+  function qzPublish(only) {
+    const z = S.qz; if (!z.live || !z.closed) return toast("انتظر انتهاء السؤال الحالي");
+    clearTimeout(z.advT);
+    const m = new Map((z.pub || []).map((x) => [x.id, x])); qzList().filter((x) => !only || only.includes(x.id)).forEach((x) => m.set(x.id, x));
+    z.pub = [...m.values()]; S.qv.pub = z.pub;
+    broadcast({ t: "qpub", i: z.i, list: z.pub.map(({ n, c, v }) => ({ n, c, v })) });
+    renderBanner(); qzInfo(); toast("أُظهرت الإجابة للجميع");
+  }
+  function openQzAns() {
+    const z = S.qz; if (!z.live) return;
+    if (!z.closed) return toast("انتظر انتهاء السؤال أو اضغط «كشف الجواب»");
+    clearTimeout(z.advT);   // يتوقف الانتقال التلقائي أثناء مراجعتك للإجابات
+    const box = $("#qzAnsList"); box.replaceChildren(); const L = qzList();
+    if (!L.length) box.append(h("p", { class: "muted", text: "لا يوجد تلاميذ مسموح لهم بالإجابة." }));
+    L.forEach((x) => box.append(h("div", { class: "row" }, h("b", { style: "color:" + x.c, text: x.n }),
+      h("span", { class: "nm", text: x.v === null ? "— لم يجب" : x.v ? "✓ صح" : "✗ خطأ" }), h("button", { class: "chip wide", onclick: () => qzPublish([x.id]), text: "أظهر للجميع" }))));
+    $("#qzAnsModal").hidden = false;
+  }
+  function showQzResults(res, n) {
+    const box = $("#qzResList"); box.replaceChildren();
+    res.forEach((r, i) => box.append(h("div", { class: "row" }, h("span", { text: (i + 1) + "." }), h("b", { class: "nm", style: "color:" + r.c, text: r.n }), h("span", { text: r.s + " من " + n }))));
+    $("#qzResModal").hidden = false;
   }
   function qzStop() {
-    const z = S.qz; if (!z.live) return; clearInterval(z.tmr); z.live = false; broadcast({ t: "qz", on: false });
+    const z = S.qz; if (!z.live) return; clearInterval(z.tmr); clearTimeout(z.advT); z.live = false; broadcast({ t: "qz", on: false });
+    const res = Object.keys(z.names).map((id) => ({ n: z.names[id], c: z.cols[id], s: z.score[id] || 0 })).sort((a, b) => b.s - a.s);
+    $("#qzAnsModal").hidden = true;
     S.students.forEach((st, id) => { if (st.quiz) { try { st.conn.send({ t: "qs", s: z.score[id] || 0, n: z.shown }); } catch (e) {} } });
-    S.qv = null; renderQz(); qzInfo(); renderBar(); toast("انتهت الأسئلة");
+    S.qv = null; z.pub = null; renderQz(); qzInfo(); renderBar(); toast("انتهت الأسئلة");
+    if (z.shown && res.length) showQzResults(res, z.shown);
   }
   function qzAllow() {
     if (!S.students.size) return ($("#qzMsg").textContent = "لا يوجد تلاميذ بعد.");
@@ -841,6 +887,9 @@
         else if (m.closed) { if (S.qv && S.qv.i === m.i) S.qv.closed = true; renderQz(); }
         else qvStartFrom(m);
         break;
+      case "qpub":
+        if (S.qv && S.qv.i === m.i) { S.qv.pub = (Array.isArray(m.list) ? m.list : []).slice(0, 30).map((x) => ({ n: String(x.n || "").slice(0, 30), c: /^#[0-9a-fA-F]{6}$/.test(x.c) ? x.c : "#2563EB", v: x.v === true ? true : x.v === false ? false : null })); renderBanner(); }
+        break;
       case "qack": if (S.qv) S.qv.answered = true; renderQz(); break;
       case "qr": if (S.qv && S.qv.i === m.i) { S.qv.closed = true; S.qv.a = !!m.a; S.qv.res = m.res || null; qvClear(); } renderQz(); break;
       case "qs":
@@ -922,7 +971,7 @@
 
   /* ---------- ربط الأزرار ---------- */
   $("#btnTeacher").onclick = startTeacher;
-    $("#bgFile").onchange = (e) => { pickImage(e.target.files[0]); e.target.value = ""; };
+    $("#bgFile").onchange = (e) => { pickImages(e.target.files); e.target.value = ""; };
   async function invite() {
     const url = location.origin + location.pathname + "?room=" + S.code;
     const text = "انضم إلى حصتي على إرتقِ. الرمز: " + S.code + "\n" + url;
@@ -939,7 +988,11 @@
   $("#qzSave").onclick = qzSave;
   $("#qzStartBtn").onclick = () => { qzSave(); if (S.qz.items.length && !S.qz.live) { $("#qzModal").hidden = true; qzStart(); } };
   $("#qzAll").onclick = qzAllow;
-  $("#qzNext").onclick = () => { const z = S.qz; if (!z.live) return; if (!z.revealed) qzReveal(); else qzNext(); };
+  $("#qzNext").onclick = () => { const z = S.qz; if (!z.live) return; if (!z.revealed) qzReveal(); else { clearTimeout(z.advT); qzNext(); } };
+  $("#qzPub").onclick = openQzAns;
+  $("#qzPubAll").onclick = () => { qzPublish(null); $("#qzAnsModal").hidden = true; };
+  $("#qzAnsClose").onclick = () => ($("#qzAnsModal").hidden = true);
+  $("#qzResClose").onclick = () => ($("#qzResModal").hidden = true);
   $("#qzStop").onclick = () => { if (confirm("إنهاء الأسئلة؟")) qzStop(); };
   $("#upClose").onclick = () => ($("#upModal").hidden = true);
   $("#upGo").onclick = () => { window.open(location.origin + location.pathname, "_blank"); $("#upModal").hidden = true; };
