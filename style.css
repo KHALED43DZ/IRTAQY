@@ -297,3 +297,14 @@ html,body{max-width:100%;overflow-x:hidden}
 .qzt{font-family:"Lalezar","Cairo",sans-serif;font-size:1.4rem}
 .qzans b{font-family:"Lalezar","Cairo",sans-serif;font-weight:400;font-size:1.3rem}
 .qzctl{flex-wrap:wrap}
+
+/* ===== v2.11.1: النتيجة النهائية على السبورة ===== */
+.qzres{position:absolute;top:44px;left:50%;transform:translateX(-50%);width:min(92%,560px);max-height:calc(100% - 52px);overflow:auto;z-index:8;pointer-events:none}
+.qzres[hidden]{display:none!important}
+.qzres .btn{pointer-events:auto}
+.qzrt{font-family:"Lalezar","Cairo",sans-serif;font-size:clamp(1.1rem,min(4.4vw,6vh),1.8rem);text-align:center;color:#fff;background:var(--ink);border-radius:12px;padding:2px 12px;margin-bottom:6px}
+.qrrow{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.qrcard{flex:1;display:flex;justify-content:space-between;align-items:center;gap:12px;background:#fff;border:3px solid;border-radius:14px;padding:2px 14px;box-shadow:0 3px 10px #0003;font-family:"Lalezar","Cairo",sans-serif;font-size:clamp(1.1rem,min(4.4vw,6vh),1.8rem);line-height:1.4}
+.qrcard b,.qrcard span{font-weight:400}
+.qrs{white-space:nowrap}
+.qzresbtns{display:flex;gap:8px;justify-content:center;margin-top:4px}

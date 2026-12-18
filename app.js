@@ -21,7 +21,7 @@
     conn: null, roster: [], sid: "", attempts: 0, pingT: null,
     outCalls: new Map(), inCalls: new Map(), tiles: new Map(),
     hand: false, ended: false, wake: null, mirrorOn: true, tMirror: false, calcState: null,
-    qz: { items: [], timer: 20, i: -1, live: false, closed: false, revealed: false, ans: {}, score: {}, shown: 0, tmr: null, advT: null, pub: null, names: {}, cols: {} }, qv: null, quizPerm: false, qzSum: null, qvT: null
+    qz: { items: [], timer: 20, i: -1, live: false, closed: false, revealed: false, ans: {}, score: {}, shown: 0, tmr: null, advT: null, pub: null, names: {}, cols: {}, results: null, pubIds: new Set() }, qv: null, quizPerm: false, qzSum: null, qvT: null, qresList: null
   };
   const AUDIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
   let tab = "chat", unread = 0;
@@ -556,7 +556,7 @@
         }
         const name = String(m.name || "تلميذ").slice(0, 30);
         S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, quiz: false, ask: null, done: false, color: SCOL[S.students.size % SCOL.length] });
-        conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList(), mirror: effMirror(), calc: S.calcState, qv: S.qz.live && S.qv ? { i: S.qv.i, n: S.qv.n, q: S.qv.q, left: S.qv.left, closed: !!S.qv.closed } : null });
+        conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList(), mirror: effMirror(), calc: S.calcState, qv: S.qz.live && S.qv ? { i: S.qv.i, n: S.qv.n, q: S.qv.q, left: S.qv.left, closed: !!S.qv.closed } : null, qres: S.qz.results && S.qz.pubIds.size ? S.qz.results.filter((r) => S.qz.pubIds.has(r.id)).map((r) => ({ n: r.n, c: r.c, s: r.s, m: r.m })) : null });
         if (S.local && S.local.getTracks().length) {
           S.outCalls.set(conn.peer, S.peer.call(conn.peer, S.local, { metadata: { kind: "teacher" } }));
         }
@@ -616,7 +616,7 @@
   const qzParticipants = () => [...S.students.entries()].filter(([, st]) => st.quiz);
   function qvClear() { clearInterval(S.qvT); S.qvT = null; }
   function qvStartFrom(o) {
-    qvClear(); S.qzSum = null;
+    qvClear(); S.qzSum = null; S.qresList = null; renderQres();
     S.qv = { i: o.i | 0, n: o.n | 0, q: String(o.q || "").slice(0, 200), left: Math.max(0, +o.left || 0), closed: !!o.closed, answered: false, res: null, a: null, pub: null };
     if (S.qv.left > 0 && !S.qv.closed) S.qvT = setInterval(() => {
       if (!S.qv || S.qv.closed) return qvClear();
@@ -628,8 +628,6 @@
     const b = $("#qzBanner"), v = S.qv; if (!b) return;
     if (!v) { b.hidden = true; return; }
     b.hidden = false; $("#qzI").textContent = "سؤال " + (v.i + 1) + " من " + v.n; $("#qzQ").textContent = v.q;
-    const P = $("#qzP"); P.replaceChildren();
-    (v.pub || []).forEach((x) => P.append(h("span", { class: "qpub" }, h("b", { style: "color:" + x.c, text: x.n }), " " + (x.v === true ? "✓ صح" : x.v === false ? "✗ خطأ" : "— لم يجب"))));
     $("#qzT").textContent = v.a != null ? "الجواب الصحيح: " + (v.a ? "✓ صح" : "✗ خطأ") : v.closed ? "انتهى الوقت" : v.left > 0 ? "⏱ " + v.left : "";
   }
   function renderQz() {
@@ -667,7 +665,9 @@
     const z = S.qz; if (!z.items.length) return toast("اكتب أسئلتك أولاً");
     if (needPrem("quiz")) return;
     if (!qzParticipants().length) toast("لم تمنح أحداً إذن الإجابة بعد (✅ بجانب التلميذ أو «للجميع»)");
-    z.live = true; z.i = -1; z.shown = 0; z.score = {}; z.names = {}; z.cols = {}; qzNext();
+    z.live = true; z.i = -1; z.shown = 0; z.score = {}; z.names = {}; z.cols = {};
+    if (z.results) qzResClose();
+    qzNext();
   }
   function qzNext() {
     const z = S.qz; clearInterval(z.tmr); clearTimeout(z.advT); z.i++;
@@ -697,37 +697,39 @@
     const z = S.qz; if (!z.live || z.revealed || z.i < 0) return;
     const P = qzParticipants(); if (P.length && P.every(([id]) => z.ans[id] !== undefined)) qzReveal();   // أجاب الجميع: اعرض الجواب مباشرة
   }
-  const qzList = () => qzParticipants().map(([id, st]) => ({ id, n: st.name, c: st.color, v: S.qz.ans[id] === undefined ? null : S.qz.ans[id] }));
-  function qzPublish(only) {
-    const z = S.qz; if (!z.live || !z.closed) return toast("انتظر انتهاء السؤال الحالي");
-    clearTimeout(z.advT);
-    const m = new Map((z.pub || []).map((x) => [x.id, x])); qzList().filter((x) => !only || only.includes(x.id)).forEach((x) => m.set(x.id, x));
-    z.pub = [...m.values()]; S.qv.pub = z.pub;
-    broadcast({ t: "qpub", i: z.i, list: z.pub.map(({ n, c, v }) => ({ n, c, v })) });
-    renderBanner(); qzInfo(); toast("أُظهرت الإجابة للجميع");
+  /* ---------- النتيجة النهائية على السبورة ---------- */
+  function resCard(r) {
+    return h("div", { class: "qrcard", style: "border-color:" + r.c }, h("b", { style: "color:" + r.c, text: r.n }), h("span", { class: "qrs", text: r.s + " من " + r.m }));
   }
-  function openQzAns() {
-    const z = S.qz; if (!z.live) return;
-    if (!z.closed) return toast("انتظر انتهاء السؤال أو اضغط «كشف الجواب»");
-    clearTimeout(z.advT);   // يتوقف الانتقال التلقائي أثناء مراجعتك للإجابات
-    const box = $("#qzAnsList"); box.replaceChildren(); const L = qzList();
-    if (!L.length) box.append(h("p", { class: "muted", text: "لا يوجد تلاميذ مسموح لهم بالإجابة." }));
-    L.forEach((x) => box.append(h("div", { class: "row" }, h("b", { style: "color:" + x.c, text: x.n }),
-      h("span", { class: "nm", text: x.v === null ? "— لم يجب" : x.v ? "✓ صح" : "✗ خطأ" }), h("button", { class: "chip wide", onclick: () => qzPublish([x.id]), text: "أظهر للجميع" }))));
-    $("#qzAnsModal").hidden = false;
+  function renderQres() {
+    const box = $("#qzRes"), list = $("#qzResList"); if (!box) return; list.replaceChildren();
+    if (S.role === "teacher") {
+      const z = S.qz, R = z.results;
+      if (!R) { box.hidden = true; return; }
+      box.hidden = false;
+      R.forEach((r) => { const on = z.pubIds.has(r.id);
+        list.append(h("div", { class: "qrrow" }, resCard(r), h("button", { class: "btn sm " + (on ? "light" : "primary"), onclick: () => qzResShow([r.id]), text: on ? "✓ ظاهرة" : "إظهار" }))); });
+    } else {
+      const L = S.qresList;
+      if (!L || !L.length) { box.hidden = true; return; }
+      box.hidden = false; L.forEach((r) => list.append(h("div", { class: "qrrow" }, resCard(r))));
+    }
   }
-  function showQzResults(res, n) {
-    const box = $("#qzResList"); box.replaceChildren();
-    res.forEach((r, i) => box.append(h("div", { class: "row" }, h("span", { text: (i + 1) + "." }), h("b", { class: "nm", style: "color:" + r.c, text: r.n }), h("span", { text: r.s + " من " + n }))));
-    $("#qzResModal").hidden = false;
+  function qzResShow(ids) {
+    const z = S.qz; if (!z.results) return;
+    (ids || z.results.map((r) => r.id)).forEach((id) => z.pubIds.add(id));
+    broadcast({ t: "qres", list: z.results.filter((r) => z.pubIds.has(r.id)).map((r) => ({ n: r.n, c: r.c, s: r.s, m: r.m })) });
+    renderQres();
+  }
+  function qzResClose() {
+    const z = S.qz; z.results = null; z.pubIds = new Set(); broadcast({ t: "qres", off: 1 }); renderQres();
   }
   function qzStop() {
     const z = S.qz; if (!z.live) return; clearInterval(z.tmr); clearTimeout(z.advT); z.live = false; broadcast({ t: "qz", on: false });
-    const res = Object.keys(z.names).map((id) => ({ n: z.names[id], c: z.cols[id], s: z.score[id] || 0 })).sort((a, b) => b.s - a.s);
-    $("#qzAnsModal").hidden = true;
+    const res = Object.keys(z.names).map((id) => ({ id, n: z.names[id], c: z.cols[id], s: z.score[id] || 0, m: z.shown })).sort((a, b) => b.s - a.s);
     S.students.forEach((st, id) => { if (st.quiz) { try { st.conn.send({ t: "qs", s: z.score[id] || 0, n: z.shown }); } catch (e) {} } });
     S.qv = null; z.pub = null; renderQz(); qzInfo(); renderBar(); toast("انتهت الأسئلة");
-    if (z.shown && res.length) showQzResults(res, z.shown);
+    z.results = z.shown && res.length ? res : null; z.pubIds = new Set(); renderQres();
   }
   function qzAllow() {
     if (!S.students.size) return ($("#qzMsg").textContent = "لا يوجد تلاميذ بعد.");
@@ -845,7 +847,7 @@
     clearInterval(S.pingT); setStatus("bad"); $("#rtt").textContent = "";
     if (S.board && S.attempts < 4) {
       S.attempts++; toast("انقطع الاتصال، جارٍ إعادة المحاولة…");
-      clearTiles(); stopLocal(); S.askBox = null; showAns(null); S.perm = null; S.draw = false; S.board.setCanDraw(false); S.quizPerm = false; qvClear(); S.qv = null; renderQz(); updateNote(); renderBar();
+      clearTiles(); stopLocal(); S.askBox = null; showAns(null); S.perm = null; S.draw = false; S.board.setCanDraw(false); S.quizPerm = false; qvClear(); S.qv = null; S.qzSum = null; S.qresList = null; renderQres(); renderQz(); updateNote(); renderBar();
       setTimeout(() => { if (!S.ended) connectStudent(true); }, 1500 * S.attempts);
     } else if (!S.board) { fail("تعذر الاتصال بالحصة."); }
     else if (confirm("تعذرت إعادة الاتصال بالأستاذ. هل تريد المحاولة مجدداً؟")) { S.attempts = 0; connectStudent(true); }
@@ -860,6 +862,7 @@
         S.board.load(m.state); setStatus("ok"); renderPeople();
         if (!S.fixedStudent) { lsSet("irtaqy_s", { name: S.name, code: S.code, t: Date.now() }); lsSet("irtaqy_n", S.name); }
         if (m.qv) qvStartFrom(m.qv);
+        if (m.qres) { S.qresList = m.qres.slice(0, 30); renderQres(); }
         S.tMirror = !!m.mirror; applyMirror(); if (m.calc) showCalcShow(m.calc.x, m.calc.r); else hideCalcShow();
         S.askBox = null; showAns(null); S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); S.quizPerm = false; updateNote(); renderBar();
         sys("انضممت إلى حصة " + (m.teacher || "الأستاذ"));
@@ -887,14 +890,14 @@
         else if (m.closed) { if (S.qv && S.qv.i === m.i) S.qv.closed = true; renderQz(); }
         else qvStartFrom(m);
         break;
-      case "qpub":
-        if (S.qv && S.qv.i === m.i) { S.qv.pub = (Array.isArray(m.list) ? m.list : []).slice(0, 30).map((x) => ({ n: String(x.n || "").slice(0, 30), c: /^#[0-9a-fA-F]{6}$/.test(x.c) ? x.c : "#2563EB", v: x.v === true ? true : x.v === false ? false : null })); renderBanner(); }
+      case "qres":
+        if (m.off) { S.qresList = null; S.qzSum = null; renderQres(); renderQz(); }
+        else { S.qresList = (Array.isArray(m.list) ? m.list : []).slice(0, 30).map((x) => ({ n: String(x.n || "").slice(0, 30), c: /^#[0-9a-fA-F]{6}$/.test(x.c) ? x.c : "#2563EB", s: x.s | 0, m: x.m | 0 })); renderQres(); }
         break;
       case "qack": if (S.qv) S.qv.answered = true; renderQz(); break;
       case "qr": if (S.qv && S.qv.i === m.i) { S.qv.closed = true; S.qv.a = !!m.a; S.qv.res = m.res || null; qvClear(); } renderQz(); break;
       case "qs":
-        S.qzSum = { s: m.s | 0, n: m.n | 0 }; renderQz(); toast("نتيجتك: " + (m.s | 0) + " من " + (m.n | 0));
-        setTimeout(() => { S.qzSum = null; renderQz(); }, 12000); break;
+        S.qzSum = { s: m.s | 0, n: m.n | 0 }; renderQz(); toast("نتيجتك: " + (m.s | 0) + " من " + (m.n | 0)); break;
       case "perm":
         S.quizPerm = !!m.quiz; renderQz();
         setDraw(!!m.draw, m.color);
@@ -989,10 +992,8 @@
   $("#qzStartBtn").onclick = () => { qzSave(); if (S.qz.items.length && !S.qz.live) { $("#qzModal").hidden = true; qzStart(); } };
   $("#qzAll").onclick = qzAllow;
   $("#qzNext").onclick = () => { const z = S.qz; if (!z.live) return; if (!z.revealed) qzReveal(); else { clearTimeout(z.advT); qzNext(); } };
-  $("#qzPub").onclick = openQzAns;
-  $("#qzPubAll").onclick = () => { qzPublish(null); $("#qzAnsModal").hidden = true; };
-  $("#qzAnsClose").onclick = () => ($("#qzAnsModal").hidden = true);
-  $("#qzResClose").onclick = () => ($("#qzResModal").hidden = true);
+  $("#qzResAll").onclick = () => qzResShow(null);
+  $("#qzResClose").onclick = qzResClose;
   $("#qzStop").onclick = () => { if (confirm("إنهاء الأسئلة؟")) qzStop(); };
   $("#upClose").onclick = () => ($("#upModal").hidden = true);
   $("#upGo").onclick = () => { window.open(location.origin + location.pathname, "_blank"); $("#upModal").hidden = true; };
