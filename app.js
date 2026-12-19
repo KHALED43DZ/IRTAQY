@@ -604,14 +604,14 @@
     const items = []; let bad = 0;
     for (const raw of String(text).split(/\n+/)) {
       const line = raw.trim(); if (!line) continue;
-      const k = line.lastIndexOf("|"); if (k < 1) { bad++; continue; }
+      const k = Math.max(line.lastIndexOf("/"), line.lastIndexOf("|")); if (k < 1) { bad++; continue; }   // الفاصل المعتمد: /  (ويُقبل | أيضاً)
       const q = line.slice(0, k).trim().slice(0, 140), a = line.slice(k + 1).trim().toLowerCase();
       if (!q || !(QT.includes(a) || QF.includes(a))) { bad++; continue; }
       items.push({ q, a: QT.includes(a) }); if (items.length >= 30) break;
     }
     return { items, bad };
   }
-  const serQz = (items) => items.map((x) => x.q + " | " + (x.a ? "صح" : "خطأ")).join("\n");
+  const serQz = (items) => items.map((x) => x.q + " / " + (x.a ? "صح" : "خطأ")).join("\n");
   const permMsg = (st) => ({ t: "perm", mic: st.mic, cam: st.cam, draw: st.draw, quiz: !!st.quiz, color: st.color });
   const qzParticipants = () => [...S.students.entries()].filter(([, st]) => st.quiz);
   function qvClear() { clearInterval(S.qvT); S.qvT = null; }
@@ -653,7 +653,7 @@
     const z = S.qz; if (z.live) { $("#qzMsg").textContent = "أوقف الأسئلة الجارية أولاً لتعديلها."; return; }
     const { items, bad } = parseQz($("#qzText").value); z.items = items; z.timer = +$("#qzTimer").value || 0;
     DB.set("quiz", { items, timer: z.timer });
-    $("#qzMsg").textContent = "حُفظ " + items.length + " سؤالاً" + (bad ? " · تجاهلتُ " + bad + " سطراً غير صالح (الصيغة: سؤال | صح)" : "");
+    $("#qzMsg").textContent = "حُفظ " + items.length + " سؤالاً" + (bad ? " · تجاهلتُ " + bad + " سطراً غير صالح (الصيغة: سؤال / صح)" : "");
   }
   function qzInfo() {
     const z = S.qz, c = $("#qzCtl"); if (!c) return; c.hidden = !z.live; if (!z.live) return;
@@ -691,7 +691,7 @@
       try { st.conn.send({ t: "qr", i: z.i, a, res }); } catch (e) {}
     });
     S.qv.a = a; renderBanner(); qzInfo();
-    clearTimeout(z.advT); z.advT = setTimeout(() => { if (z.live && z.revealed) qzNext(); }, 6000);   // السؤال التالي تلقائياً
+    clearTimeout(z.advT); z.advT = setTimeout(() => { if (z.live && z.revealed) qzNext(); }, 3000);   // السؤال التالي تلقائياً
   }
   function qzCheck() {
     const z = S.qz; if (!z.live || z.revealed || z.i < 0) return;
