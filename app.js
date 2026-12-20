@@ -48,7 +48,7 @@
     if (p && p.catch) p.catch(() => { v.muted = true; v.play().catch(() => {}); S.needUnmute = true; $("#tapPlay").hidden = false; });   // يبدأ صامتاً ثم يُفعَّل الصوت بأول لمسة
   }
   function unmuteAll() {
-    document.querySelectorAll("#room video").forEach((v) => { if (S.role === "teacher" && v.id === "mainVideo") return; v.muted = false; v.play().catch(() => {}); });
+    document.querySelectorAll("#room video").forEach((v) => { if ((S.role === "teacher" && v.id === "mainVideo") || v.dataset.self) return; v.muted = false; v.play().catch(() => {}); });
     $("#tapPlay").hidden = true; S.needUnmute = false;
   }
   document.addEventListener("pointerdown", () => { if (S.needUnmute) unmuteAll(); }, true);
@@ -141,6 +141,7 @@
 
   /* ---------- مقاطع المشاركين ---------- */
   function nameOf(id) {
+    if (id === "__me") return "أنت";
     if (S.role === "teacher") { const s = S.students.get(id); return s ? s.name : "مشارك"; }
     const r = S.roster.find((x) => x.id === id); return r ? r.name : "مشارك";
   }
@@ -151,7 +152,7 @@
       S.tiles.set(id, t); $("#tiles").append(t);
     }
     t.classList.toggle("audio", stream.getVideoTracks().length === 0);
-    const v = t.querySelector("video"); v.srcObject = stream; safePlay(v);
+    const v = t.querySelector("video"); if (id === "__me") { v.muted = true; v.dataset.self = "1"; } v.srcObject = stream; safePlay(v);
   }
   function removeTile(id) { const t = S.tiles.get(id); if (t) { t.remove(); S.tiles.delete(id); } }
   function clearTiles() { [...S.tiles.keys()].forEach(removeTile); }
@@ -875,7 +876,7 @@
         S.board && S.board.apply(m); break;
       case "roster":
         S.roster = (m.list || []).filter((r) => r.id !== S.peer.id); legendFrom(m.list);
-        [...S.tiles.keys()].forEach((id) => { if (!S.roster.some((r) => r.id === id)) removeTile(id); });
+        [...S.tiles.keys()].forEach((id) => { if (id !== "__me" && !S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
       case "react": showReact(m.e); break;
       case "mirror": S.tMirror = !!m.on; applyMirror(); break;
@@ -932,6 +933,7 @@
     else setTimeout(() => { if (!S.askBox) showAns(null); }, 2500);
   }
   function stopLocal() {
+    removeTile("__me");
     S.outCalls.forEach((c) => { try { c.close(); } catch (e) {} }); S.outCalls.clear();
     if (S.local) { S.local.getTracks().forEach((t) => t.stop()); S.local = null; }
   }
@@ -944,6 +946,7 @@
         audio: mic ? AUDIO : false,
         video: cam ? { width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 12 }, facingMode: "user" } : false });
     } catch (e) { toast("تعذر تشغيل المايك أو الكاميرا. تحقق من أذونات المتصفح."); return; }
+    if (S.local.getVideoTracks().length) addTile("__me", S.local);   // يرى التلميذ كاميرته أيضاً
     S.perm = { mic, cam }; updateNote(); renderBar();
     callPeers(true);
   }

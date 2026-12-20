@@ -308,3 +308,11 @@ html,body{max-width:100%;overflow-x:hidden}
 .qrcard b,.qrcard span{font-weight:400}
 .qrs{white-space:nowrap}
 .qzresbtns{display:flex;gap:8px;justify-content:center;margin-top:4px}
+
+/* ===== v2.11.3: نوافذ كاميرات التلاميذ أسفل اليسار + إطار نتيجة أقصر في الوسط ===== */
+.tiles{top:auto;bottom:8px;left:8px;right:auto;flex-direction:row;flex-wrap:wrap-reverse;align-content:flex-end;gap:6px;max-width:60%;max-height:72%}
+.tile{width:76px}
+.qzres{width:min(74%,360px)}
+.qrcard{padding:0 10px;gap:8px;font-size:clamp(1rem,min(3.8vw,5.4vh),1.5rem);line-height:1.35}
+.qrcard b{max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qrrow .btn{padding:4px 10px;min-height:34px;font-size:.8rem}
