@@ -316,3 +316,10 @@ html,body{max-width:100%;overflow-x:hidden}
 .qrcard{padding:0 10px;gap:8px;font-size:clamp(1rem,min(3.8vw,5.4vh),1.5rem);line-height:1.35}
 .qrcard b{max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qrrow .btn{padding:4px 10px;min-height:34px;font-size:.8rem}
+
+/* ===== v2.12: نافذة كاميرا الأستاذ قابلة للسحب وتغيير الحجم ===== */
+.pip{transition:none}
+body[data-role="teacher"] .pip{cursor:move;touch-action:none}
+body[data-role="student"] .pip{pointer-events:none}
+.pip-h{position:absolute;right:0;bottom:0;width:24px;height:24px;background:#2563EBcc;border-top-left-radius:10px;cursor:nwse-resize;display:none;touch-action:none}
+body[data-role="teacher"] .pip-h{display:block}

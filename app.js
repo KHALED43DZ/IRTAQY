@@ -173,6 +173,38 @@
   }
 
   /* ---------- الصفحات والصور والحفظ ---------- */
+  /* ---------- نافذة كاميرا الأستاذ: سحب وتغيير حجم (للأستاذ فقط) ويتبعها التلاميذ ---------- */
+  function applyPip(o) {
+    const el = $("#pip"); if (!el) return;
+    S.pipLayout = o || null;
+    if (!o) { ["left", "top", "width", "right", "bottom", "maxWidth"].forEach((k) => (el.style[k] = "")); return; }
+    el.style.right = "auto"; el.style.bottom = "auto"; el.style.maxWidth = "none";
+    el.style.left = o.l * 100 + "%"; el.style.top = o.t * 100 + "%"; el.style.width = o.w * 100 + "%";
+  }
+  function sendPip() {
+    if (S.pipT) return;
+    S.pipT = setTimeout(() => { S.pipT = null; const o = S.pipLayout; broadcast({ t: "pip", p: o ? { l: +o.l.toFixed(4), t: +o.t.toFixed(4), w: +o.w.toFixed(4) } : null }); }, 60);
+  }
+  function initPipDrag() {
+    const pip = $("#pip"), st = $("#stage"), hdl = $("#pipH"); let mode = null, d = null;
+    const cur = () => { const r = st.getBoundingClientRect(), p = pip.getBoundingClientRect(); return { l: (p.left - r.left) / r.width, t: (p.top - r.top) / r.height, w: p.width / r.width }; };
+    const put = (o) => {
+      const r = st.getBoundingClientRect(), k = (r.width * 0.75) / r.height;   // الارتفاع = العرض × 0.75 (نسبة 4:3)
+      o.w = Math.min(0.6, Math.max(0.12, o.w));
+      if (mode === "resize") o.w = Math.min(o.w, 1 - o.l, (1 - o.t) / k);
+      const hh = o.w * k; o.l = Math.min(1 - o.w, Math.max(0, o.l)); o.t = Math.min(1 - hh, Math.max(0, o.t));
+      applyPip(o); sendPip(); lsSet("irtaqy_pip", o);
+    };
+    pip.addEventListener("pointerdown", (e) => {
+      if (S.role !== "teacher") return; e.preventDefault(); pip.setPointerCapture(e.pointerId);
+      mode = e.target === hdl ? "resize" : "move"; d = { x: e.clientX, y: e.clientY, c: cur(), r: st.getBoundingClientRect() };
+    });
+    pip.addEventListener("pointermove", (e) => {
+      if (!mode) return; const dx = (e.clientX - d.x) / d.r.width, dy = (e.clientY - d.y) / d.r.height;
+      put(mode === "move" ? { l: d.c.l + dx, t: d.c.t + dy, w: d.c.w } : { l: d.c.l, t: d.c.t, w: d.c.w + dx });
+    });
+    const end = () => { mode = null; }; pip.addEventListener("pointerup", end); pip.addEventListener("pointercancel", end);
+  }
   /* ---------- عكس صورة الكاميرا الأمامية (كالمرآة) ---------- */
   const effMirror = () => S.mirrorOn && S.facing === "user";
   function applyMirror() { const v = $("#mainVideo"); if (v) v.classList.toggle("mirror", S.role === "teacher" ? effMirror() : !!S.tMirror); }
@@ -381,6 +413,7 @@
       [prow(B.penOnly ? "✍ قلم فقط: مفعّل" : "✍ قلم فقط (يتجاهل اللمس)", () => { B.setPenOnly(!B.penOnly); refreshPop(); }, { on: B.penOnly }),
         hasV && prow(camOn() ? "📷 الكاميرا تعمل" : "🚫 الكاميرا متوقفة", () => { toggleTrack("video"); refreshPop(); }),
         hasV && prow(S.mirrorOn ? "↔ عكس صورتي كالمرآة: مفعّل" : "↔ عكس صورتي كالمرآة: متوقف", () => { S.mirrorOn = !S.mirrorOn; applyMirror(); broadcast({ t: "mirror", on: effMirror() }); refreshPop(); }, { on: S.mirrorOn }),
+        hasV && prow("↺ إعادة نافذة كاميرتي لمكانها", () => { applyPip(null); sendPip(); lsSet("irtaqy_pip", null); closePop(); }),
         hasV && prow("🔄 قلب الكاميرا", flipCamera),
         prow("📤 دعوة التلاميذ", invite), prow("💾 حفظ الصفحة كصورة", saveImage),
         prow("🧹 مسح رسوم التلاميذ", () => { B.sClear(); closePop(); }),
@@ -425,6 +458,7 @@
     $("#codeText").textContent = S.code;
     S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? (broadcast(m), scheduleSave()) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
+      { const pl = lsGet("irtaqy_pip"); if (pl && pl.w) applyPip(pl); }
       applyTool(); setTab("people"); clearInterval(S.planT); S.planT = setInterval(planTick, 30000);
       if (S.restore) { S.board.load(S.restore.state); S.restore = null; sys("تمت استعادة السبورة المحفوظة"); }
       DB.get("quiz").then((v) => { if (v && Array.isArray(v.items)) { S.qz.items = v.items.slice(0, 30); S.qz.timer = v.timer == null ? 20 : v.timer; } });
@@ -557,7 +591,7 @@
         }
         const name = String(m.name || "تلميذ").slice(0, 30);
         S.students.set(conn.peer, { conn, name, sid, mic: false, cam: false, hand: false, draw: false, quiz: false, ask: null, done: false, color: SCOL[S.students.size % SCOL.length] });
-        conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList(), mirror: effMirror(), calc: S.calcState, qv: S.qz.live && S.qv ? { i: S.qv.i, n: S.qv.n, q: S.qv.q, left: S.qv.left, closed: !!S.qv.closed } : null, qres: S.qz.results && S.qz.pubIds.size ? S.qz.results.filter((r) => S.qz.pubIds.has(r.id)).map((r) => ({ n: r.n, c: r.c, s: r.s, m: r.m })) : null });
+        conn.send({ t: "welcome", teacher: S.name, state: S.board.serialize(), roster: rosterList(), mirror: effMirror(), calc: S.calcState, qv: S.qz.live && S.qv ? { i: S.qv.i, n: S.qv.n, q: S.qv.q, left: S.qv.left, closed: !!S.qv.closed } : null, pip: S.pipLayout, qres: S.qz.results && S.qz.pubIds.size ? S.qz.results.filter((r) => S.qz.pubIds.has(r.id)).map((r) => ({ n: r.n, c: r.c, s: r.s, m: r.m })) : null });
         if (S.local && S.local.getTracks().length) {
           S.outCalls.set(conn.peer, S.peer.call(conn.peer, S.local, { metadata: { kind: "teacher" } }));
         }
@@ -863,6 +897,7 @@
         S.board.load(m.state); setStatus("ok"); renderPeople();
         if (!S.fixedStudent) { lsSet("irtaqy_s", { name: S.name, code: S.code, t: Date.now() }); lsSet("irtaqy_n", S.name); }
         if (m.qv) qvStartFrom(m.qv);
+        if (m.pip) applyPip({ l: Math.min(1, Math.max(0, +m.pip.l || 0)), t: Math.min(1, Math.max(0, +m.pip.t || 0)), w: Math.min(0.6, Math.max(0.12, +m.pip.w || 0.26)) });
         if (m.qres) { S.qresList = m.qres.slice(0, 30); renderQres(); }
         S.tMirror = !!m.mirror; applyMirror(); if (m.calc) showCalcShow(m.calc.x, m.calc.r); else hideCalcShow();
         S.askBox = null; showAns(null); S.hand = false; S.pm = false; S.pc = false; S.draw = false; S.board.setCanDraw(false); S.quizPerm = false; updateNote(); renderBar();
@@ -879,6 +914,7 @@
         [...S.tiles.keys()].forEach((id) => { if (id !== "__me" && !S.roster.some((r) => r.id === id)) removeTile(id); });
         renderPeople(); callPeers(); break;
       case "react": showReact(m.e); break;
+      case "pip": applyPip(m.p ? { l: Math.min(1, Math.max(0, +m.p.l || 0)), t: Math.min(1, Math.max(0, +m.p.t || 0)), w: Math.min(0.6, Math.max(0.12, +m.p.w || 0.26)) } : null); break;
       case "mirror": S.tMirror = !!m.on; applyMirror(); break;
       case "calc": if (m.off) hideCalcShow(); else showCalcShow(String(m.x || "").slice(0, 80), String(m.r || "").slice(0, 40)); break;
       case "ask":
@@ -1001,7 +1037,7 @@
   $("#upClose").onclick = () => ($("#upModal").hidden = true);
   $("#upGo").onclick = () => { window.open(location.origin + location.pathname, "_blank"); $("#upModal").hidden = true; };
   $("#btnCalc").onclick = () => calc.toggle();
-  $("#pip").onclick = () => $("#pip").classList.toggle("big");
+  initPipDrag();
   $("#tapPlay").onclick = unmuteAll;
   document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   $("#ansBar").onsubmit = (e) => {
