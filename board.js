@@ -17,6 +17,7 @@ class IrtaqyBoard {
     this.onChange = opts.onChange || function () {};
     this.onView = opts.onView || function () {};
     this.onBoxes = opts.onBoxes || function () {};
+    this.onBoxEdit = opts.onBoxEdit || function () {};
     this.selBox = null; this.hl = null; this.bt = null;
     this.k = 1; this.x = 0; this.y = 0; this.panMode = false; this.ptrs = new Map();
     this.mode = "draw"; this.st = null; this.sx = 0; this.sy = 0;
@@ -157,10 +158,12 @@ class IrtaqyBoard {
         const tw = c.measureText(a.t).width;
         if (tw > w * 0.9) { fs = fs * w * 0.9 / tw; c.font = "700 " + fs + "px Cairo, Tahoma, sans-serif"; }
         c.fillStyle = "#111827"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(a.t, x + w / 2, y + h / 2 + fs * 0.04);
-        c.font = "700 34px Cairo, Tahoma, sans-serif";
-        const nm = "✍️ " + a.n, nw = c.measureText(nm).width + 22, ty = y > 60 ? y - 50 : y + h + 8;
-        c.fillStyle = a.c; this.rr(c, x, ty, nw, 42, 21); c.fill();
-        c.fillStyle = "#fff"; c.textAlign = "left"; c.fillText(nm, x + 11, ty + 22);
+        if (a.n) {
+          c.font = "700 34px Cairo, Tahoma, sans-serif";
+          const nm = "✍️ " + a.n, nw = c.measureText(nm).width + 22, ty = y > 60 ? y - 50 : y + h + 8;
+          c.fillStyle = a.c; this.rr(c, x, ty, nw, 42, 21); c.fill();
+          c.fillStyle = "#fff"; c.textAlign = "left"; c.fillText(nm, x + 11, ty + 22);
+        }
       }
       if (sel) { c.fillStyle = "#2563EB"; c.fillRect(x + w - 26, y + h - 26, 36, 36); }
       c.restore();
@@ -349,13 +352,17 @@ class IrtaqyBoard {
   bind() {
     if (!this.editable) { this.cv.style.touchAction = "auto"; this.bindStudent(); return; }   // التلميذ يتبع عرض الأستاذ ويرسم فقط بإذنه
     const cv = this.cv, st = this.stage;
-    let drawing = false, panning = false, stickOn = false, pid = null, g = null, bdrag = null;
+    let drawing = false, panning = false, stickOn = false, pid = null, g = null, bdrag = null, lastTap = null;
     const boxDown = (e) => {
       const [x, y] = pt(e), list = this.page.boxes, sel = list.find((b) => b.id === this.selBox);
       if (sel && x >= sel.x + sel.w - 0.045 && x <= sel.x + sel.w + 0.03 && y >= sel.y + sel.h - 0.075 && y <= sel.y + sel.h + 0.05) bdrag = { t: "resize", b: sel };
       else {
         const hit = [...list].reverse().find((b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
-        if (hit) { this.selBox = hit.id; bdrag = { t: "move", b: hit, dx: x - hit.x, dy: y - hit.y }; }
+        if (hit) {
+          this.selBox = hit.id;
+          if (lastTap && lastTap.id === hit.id && Date.now() - lastTap.t < 380) { lastTap = null; this.schedule(); this.onBoxEdit(hit); return; }   // نقر مزدوج: كتابة الأستاذ
+          bdrag = { t: "move", b: hit, dx: x - hit.x, dy: y - hit.y, px: x, py: y, moved: false };
+        }
         else if (list.length < 20) {
           const b = { id: Math.random().toString(36).slice(2, 8), x: 0, y: 0, w: 0.16, h: 0.1, ans: null };
           b.x = Math.min(x, 1 - b.w); b.y = Math.min(y, 1 - b.h); list.push(b); this.selBox = b.id; bdrag = { t: "new", b, sx: x, sy: y, drag: false };
@@ -371,12 +378,13 @@ class IrtaqyBoard {
         d.drag = true; b.x = Math.min(d.sx, x); b.y = Math.min(d.sy, y); b.w = Math.max(0.08, Math.abs(x - d.sx)); b.h = Math.max(0.07, Math.abs(y - d.sy));
         b.x = Math.min(b.x, 1 - b.w); b.y = Math.min(b.y, 1 - b.h);
       }
-      else if (d.t === "move") { b.x = Math.min(1 - b.w, Math.max(0, x - d.dx)); b.y = Math.min(1 - b.h, Math.max(0, y - d.dy)); }
+      else if (d.t === "move") { if (Math.abs(x - d.px) > 0.01 || Math.abs(y - d.py) > 0.01) d.moved = true; b.x = Math.min(1 - b.w, Math.max(0, x - d.dx)); b.y = Math.min(1 - b.h, Math.max(0, y - d.dy)); }
       else { b.w = Math.min(1 - b.x, Math.max(0.06, x - b.x)); b.h = Math.min(1 - b.y, Math.max(0.07, y - b.y)); }
       this.schedule(); this.emitBox(b);
     };
     const boxUp = () => {
       const d = bdrag; bdrag = null; if (!d) return;
+      if (d.t === "move" && !d.moved) lastTap = { id: d.b.id, t: Date.now() };
       this.emitBox(d.b, true); this.onBoxes();
     };
     const pt = (e) => {

@@ -403,9 +403,10 @@
         prow("🖼 إضافة صور (حتى 10، كل صورة في صفحة)", () => $("#bgFile").click()),
         B.page.bg && prow("إزالة صورة هذه الصفحة", () => B.setBg(null))].filter(Boolean).forEach((x) => p.append(x));
     } else if (name === "box") {
-      p.append(prow("🗑 حذف الخانة المحددة", () => { if (B.selBox) { B.removeBox(B.selBox); closePop(); } else toast("اضغط على خانة لتحديدها"); }, { red: true }),
+      p.append(prow("✍️ كتابة في الخانة المحددة", () => { const b = B.selBox && B.findBox(B.selBox); if (b) openBxEdit(b); else toast("اضغط على خانة لتحديدها"); }),
+        prow("🗑 حذف الخانة المحددة", () => { if (B.selBox) { B.removeBox(B.selBox); closePop(); } else toast("اضغط على خانة لتحديدها"); }, { red: true }),
         prow("↩ مسح الإجابة من الخانة", () => { if (B.selBox) B.setAnswer(B.selBox, null); else toast("اضغط على خانة لتحديدها"); }),
-        h("p", { class: "note" }, "اسحب لرسم خانة. اسحب خانة لتحريكها، والمربع الأزرق في زاويتها لتغيير حجمها."));
+        h("p", { class: "note" }, "المس مكاناً لرسم خانة، واسحبها لتحريكها، والمربع الأزرق لتغيير حجمها. انقر الخانة مرتين متتاليتين لتكتب فيها أنت."));
     } else if (name === "react") {
       p.append(h("div", { class: "prow" }, ...REACTS.map((e) => { const b = h("button", { class: "rx" }); b.textContent = e; b.onclick = () => { showReact(e); broadcast({ t: "react", e }); }; return b; })));
     } else if (name === "more") {
@@ -456,7 +457,7 @@
     if (S.board) return;   // حماية: لا تُنشأ سبورة ثانية فوق الأولى
     show("room"); document.body.dataset.role = S.role;
     $("#codeText").textContent = S.code;
-    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? (broadcast(m), scheduleSave()) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onView: () => { if (T.pop === "zoom") refreshPop(); } });
+    S.board = new IrtaqyBoard($("#board"), { editable: S.role === "teacher", onEvent: (m) => (S.role === "teacher" ? (broadcast(m), scheduleSave()) : sendT(m)), onChange: updatePageUI, onBoxes: () => renderBar(), onBoxEdit: (b) => openBxEdit(b), onView: () => { if (T.pop === "zoom") refreshPop(); } });
     if (S.role === "teacher") {
       { const pl = lsGet("irtaqy_pip"); if (pl && pl.w) applyPip(pl); }
       applyTool(); setTab("people"); clearInterval(S.planT); S.planT = setInterval(planTick, 30000);
@@ -683,6 +684,16 @@
     closePop(); const z = S.qz;
     $("#qzText").value = serQz(z.items); $("#qzTimer").value = [0, 10, 15, 20, 30, 60].includes(z.timer) ? String(z.timer) : "20";
     $("#qzMsg").textContent = z.live ? "الأسئلة تعمل الآن. أوقفها أولاً لتعديلها." : z.items.length + " سؤالاً محفوظاً"; $("#qzModal").hidden = false;
+  }
+  /* ---------- كتابة الأستاذ داخل الخانة ---------- */
+  function openBxEdit(b) {
+    if (!b) return; S.bxEdit = b.id; closePop();
+    $("#bxInput").value = b.ans ? b.ans.t : ""; $("#bxModal").hidden = false; setTimeout(() => $("#bxInput").focus(), 120);
+  }
+  function bxSave(clear) {
+    const id = S.bxEdit, t = clear ? "" : $("#bxInput").value.trim().slice(0, 40);
+    if (id && S.board) S.board.setAnswer(id, t ? { n: "", c: "#0E2A33", t } : null);
+    $("#bxModal").hidden = true;
   }
   function qzSave() {
     const z = S.qz; if (z.live) { $("#qzMsg").textContent = "أوقف الأسئلة الجارية أولاً لتعديلها."; return; }
@@ -1026,6 +1037,8 @@
     broadcast({ t: "end" }); DB.del(S.saveKey); S.saveKey = null; setTimeout(() => cleanup(), 400);
   };
   $("#btnLeave").onclick = () => { if (confirm("مغادرة الحصة؟")) { S.ended = true; cleanup(); } };
+  $("#bxSave").onclick = () => bxSave(false); $("#bxClear").onclick = () => bxSave(true); $("#bxClose").onclick = () => ($("#bxModal").hidden = true);
+  $("#bxInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); bxSave(false); } });
   $("#qzClose").onclick = () => ($("#qzModal").hidden = true);
   $("#qzSave").onclick = qzSave;
   $("#qzStartBtn").onclick = () => { qzSave(); if (S.qz.items.length && !S.qz.live) { $("#qzModal").hidden = true; qzStart(); } };
