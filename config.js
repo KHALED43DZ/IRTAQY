@@ -1,6 +1,6 @@
 /* إرتقِ | IRTAQY — إعدادات التطبيق */
 window.IRTAQY_CONFIG = {
-  VERSION: "2.12.1",
+  VERSION: "2.12.2",
   // بيانات مشروع Supabase (انظر SETUP.md). اتركها فارغة لاستعمال الحصة السريعة فقط.
   SUPABASE_URL: "https://ypiyozfqmbtwwagkmgoe.supabase.co",
   SUPABASE_KEY: "sb_publishable_SPJVluhBnM2VKbb7EDjjRA_om-3Tw46",
@@ -15,13 +15,16 @@ window.IRTAQY_CONFIG = {
   // لتحسين الاتصال على شبكات الهاتف: أنشئ حساباً مجانياً في metered.ca (خوادم TURN)
   // وانسخ الخوادم والبيانات التي يعطيك إياها هنا لتضاف تلقائياً:
   CUSTOM_ICE_SERVERS: [
-    // { urls: "turn:YOUR_SUBDOMAIN.metered.live:443?transport=tcp", username: "YOUR_USER", credential: "YOUR_PASS" }
+    // خادم Metered (TURN) الخاص بحسابك irtaqy-dz — الحصة المجانية 500 ميغابايت شهرياً
+    { urls: "stun:stun.relay.metered.ca:80" },
+    { urls: "turn:global.relay.metered.ca:80", username: "2499e2d28f0f0556fb7ad8b3", credential: "f4kY7wlwIYNHAVHp" },
+    { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "2499e2d28f0f0556fb7ad8b3", credential: "f4kY7wlwIYNHAVHp" },
+    { urls: "turn:global.relay.metered.ca:443", username: "2499e2d28f0f0556fb7ad8b3", credential: "f4kY7wlwIYNHAVHp" },
+    { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "2499e2d28f0f0556fb7ad8b3", credential: "f4kY7wlwIYNHAVHp" }
   ],
   ICE_SERVERS: [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "stun:global.stun.twilio.com:3478" },
-    { urls: ["turn:openrelay.metered.ca:80", "turn:openrelay.metered.ca:443", "turns:openrelay.metered.ca:443?transport=tcp"],
-      username: "openrelayproject", credential: "openrelayproject" }
+    { urls: "stun:global.stun.twilio.com:3478" }
   ]
 };
