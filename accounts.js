@@ -11,10 +11,21 @@
   const go = (id) => document.querySelectorAll(".screen").forEach((e) => (e.hidden = e.id !== id));
   const toast = (m) => { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 3800); };
   document.querySelectorAll(".verc").forEach((e) => (e.textContent = "الإصدار " + C.VERSION));
+  if (C.SUPABASE_URL && C.SUPABASE_KEY && !window.supabase) {   // المكتبة لم تُحمَّل (إنترنت بطيء)
+    $("#btnAccount").hidden = true; const n = $("#acctNote"); n.hidden = false;
+    n.textContent = "تعذر تحميل مكتبة الحسابات (الإنترنت بطيء). اضغط هنا لإعادة التحميل."; n.style.cursor = "pointer"; n.onclick = () => location.reload(); return;
+  }
   if (!(C.SUPABASE_URL && C.SUPABASE_KEY && window.supabase)) { $("#btnAccount").hidden = true; $("#acctNote").hidden = false; return; }
 
   const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY);
   const MSG = { "Invalid login credentials": "البريد أو كلمة السر غير صحيحة", "pending exists": "لديك طلب قيد الانتظار", "no access": "لا يوجد اشتراك فعال", "User already registered": "هذا البريد مسجل مسبقاً" };
+  const withTimeout = (p, ms) => Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  const P = (arr) => withTimeout(Promise.all(arr), 15000);
+  const isNet = (e) => !!e && (e.status === 0 || e.name === "AuthRetryableFetchError" || /fetch|network|timeout|load failed/i.test(String(e.message || "")));
+  function dashError(retry, msg) {
+    go("dash"); $("#dashBody").replaceChildren(h("section", { class: "card" }, h("h3", {}, "تعذر تحميل لوحتك"),
+      h("p", { class: "hint" }, msg || "الاتصال بطيء أو منقطع. تحقق من الإنترنت ثم أعد المحاولة."), h("button", { class: "btn primary", onclick: () => retry() }, "إعادة المحاولة")));
+  }
   const E = (e) => toast(MSG[e && e.message] || (e && e.message) || "حدث خطأ");
   const dzd = (n) => (n || 0).toLocaleString("en-US") + " دج";
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
@@ -35,7 +46,7 @@
       reg && h("label", {}, "نوع الحساب", h("select", { id: "aRole" }, h("option", { value: "student" }, "تلميذ"), h("option", { value: "teacher" }, "أستاذ"))),
       field("البريد الإلكتروني", "aEmail", { type: "email", autocomplete: "email" }),
       field("كلمة السر (6 أحرف على الأقل)", "aPass", { type: "password", autocomplete: reg ? "new-password" : "current-password" }),
-      h("button", { class: "btn primary", onclick: () => submitAuth(reg) }, reg ? "إنشاء الحساب" : "دخول"),
+      h("button", { class: "btn primary", onclick: (e) => submitAuth(reg, e.currentTarget) }, reg ? "إنشاء الحساب" : "دخول"),
       h("button", { class: "btn light", onclick: () => authView(reg ? "login" : "register") }, reg ? "لدي حساب" : "ليس لدي حساب"),
       !reg && h("button", { class: "btn ghost-d", onclick: resetView }, "نسيت كلمة السر؟")].filter(Boolean));
   }
@@ -57,29 +68,38 @@
         toast("تم تغيير كلمة السر ✓"); recovering = false; history.replaceState(null, "", location.pathname); boot();
       } }, "حفظ")]);
   }
-  async function submitAuth(reg) {
+  async function submitAuth(reg, btn) {
     const email = $("#aEmail").value.trim(), password = $("#aPass").value;
     if (!email || password.length < 6) return toast("أدخل بريداً صحيحاً وكلمة سر من 6 أحرف أو أكثر");
-    if (reg) {
-      const full_name = $("#aName").value.trim(); if (!full_name) return toast("اكتب اسمك");
-      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, data: { full_name, phone: $("#aPhone").value.trim(), role: $("#aRole").value } } });
-      if (error) return E(error);
-      if (!data.session) return toast("تم إنشاء الحساب. افتح بريدك لتأكيده ثم سجّل الدخول.");
-    } else {
-      const { error } = await sb.auth.signInWithPassword({ email, password }); if (error) return E(error);
-    }
+    let full_name = "";
+    if (reg) { full_name = $("#aName").value.trim(); if (!full_name) return toast("اكتب اسمك"); }
+    const phone = reg ? $("#aPhone").value.trim() : "", role = reg ? $("#aRole").value : "";
+    const call = () => (reg
+      ? sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + location.pathname, data: { full_name, phone, role } } })
+      : sb.auth.signInWithPassword({ email, password }));
+    const label = btn ? btn.textContent : ""; if (btn) { btn.disabled = true; btn.textContent = "جارٍ التحقق… قد يستغرق بضع ثوانٍ"; }
+    try {
+      let r; try { r = await withTimeout(call(), 12000); } catch (e) { r = { error: { message: "timeout" } }; }
+      if (isNet(r.error)) { toast("الاتصال بطيء، أعيد المحاولة…"); try { r = await withTimeout(call(), 15000); } catch (e) { r = { error: { message: "timeout" } }; } }
+      if (r.error) return isNet(r.error) ? toast("تعذر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة.") : E(r.error);
+      if (reg && !r.data.session) return toast("تم إنشاء الحساب. افتح بريدك لتأكيده ثم سجّل الدخول.");
+    } finally { if (btn) { btn.disabled = false; btn.textContent = label; } }
     boot();
   }
 
   /* ---------- اللوحة ---------- */
   async function boot() {
-    const { data: { session } } = await sb.auth.getSession();
+    const { data: { session } } = await sb.auth.getSession();   // محلي وسريع
     if (!session) return go("home");
-    const p = await sb.from("profiles").select("id, full_name, role").eq("id", session.user.id).single();
-    if (p.error) return E(p.error);
-    me = p.data;
-    if (me.role === "teacher") { const t = await sb.from("teachers").select("*").eq("id", me.id).single(); if (t.error) return E(t.error); tch = t.data; }
-    go("dash"); me.role === "admin" ? renderAdmin() : me.role === "teacher" ? renderTeacher() : renderStudent();
+    go("dash"); $("#dashBody").replaceChildren(h("p", { class: "hint" }, "جارٍ تحميل لوحتك…"));
+    try {
+      const uid = session.user.id;
+      const [p, t] = await P([sb.from("profiles").select("id, full_name, role").eq("id", uid).single(), sb.from("teachers").select("*").eq("id", uid).maybeSingle()]);
+      if (p.error) { if (isNet(p.error)) throw new Error("net"); return dashError(boot, MSG[p.error.message] || p.error.message); }
+      me = p.data; tch = me.role === "teacher" ? t.data : null;
+      if (me.role === "teacher" && !tch) return dashError(boot, "لم يُعثر على ملف الأستاذ.");
+      await (me.role === "admin" ? renderAdmin() : me.role === "teacher" ? renderTeacher() : renderStudent());
+    } catch (e) { dashError(boot); }
   }
   const daysLeft = (d) => Math.ceil((new Date(d) - new Date(today())) / 864e5);
   const card = (title, ...kids) => h("section", { class: "card" }, h("h3", {}, title), ...kids);
@@ -106,7 +126,7 @@
       pend ? h("p", { class: "pay" }, "طلب الترقية قيد المراجعة. سيُفعَّل بعد التأكد من الدفع.") : upgradeForm(cfg));
   }
   async function renderTeacher() {
-    const [s, at, se, up] = await Promise.all([
+    const [s, at, se, up] = await P([
       sb.from("subscriptions").select("*").eq("teacher_id", me.id).order("created_at", { ascending: false }),
       sb.from("attendance").select("*").eq("teacher_id", me.id).order("day", { ascending: false }).limit(80),
       sb.from("settings").select("*"),
@@ -159,7 +179,7 @@
 
   /* ---------- المدير ---------- */
   async function renderAdmin() {
-    const [t, s, se, up, pr] = await Promise.all([sb.from("teachers").select("*, profiles(full_name)"),
+    const [t, s, se, up, pr] = await P([sb.from("teachers").select("*, profiles(full_name)"),
       sb.from("subscriptions").select("*").order("created_at", { ascending: false }),
       sb.from("settings").select("*"), sb.from("upgrade_requests").select("*").order("created_at", { ascending: false }).limit(200), sb.rpc("admin_phones")]);
     const ph = {}; (Array.isArray(pr.data) ? pr.data : []).forEach((r) => (ph[r.uid] = r.phone));
@@ -196,7 +216,7 @@
     window.IRTAQY_APP.student(code, me.full_name, async () => { const { data, error } = await sb.rpc("get_ticket", { p_teacher: tid }); if (error) throw error; return data; });
   }
   async function renderStudent() {
-    const { data } = await sb.from("subscriptions").select("*, teachers(room_code, profiles(full_name))").eq("student_id", me.id).order("created_at", { ascending: false });
+    const { data } = await withTimeout(sb.from("subscriptions").select("*, teachers(room_code, profiles(full_name))").eq("student_id", me.id).order("created_at", { ascending: false }), 15000);
     const subs = data || [], label = { pending: "بانتظار تأكيد الأستاذ", active: "فعال", rejected: "مرفوض" };
     const ending = subs.filter((x) => x.status === "active" && x.ends_on >= today() && daysLeft(x.ends_on) <= 5);
     const body = $("#dashBody"); body.replaceChildren(...[
