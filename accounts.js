@@ -42,9 +42,10 @@
     if (!o || (!o.legacy && !o.n && !o.c && !o.r)) return h("p", { class: "hint" }, lead + ": اسأل عن طريقة الدفع.");
     if (o.legacy) return h("p", { class: "pay" }, lead + ": " + o.legacy);
     return h("div", {}, h("p", { class: "hint" }, lead + ":"), h("div", { class: "paybox" },
-      h("div", { class: "payrow" }, h("b", {}, o.n || "—"), o.c ? h("span", { class: "payc" }, "CCP: ", h("bdi", { dir: "ltr", class: "num" }, o.c)) : null),
-      o.r ? h("div", { class: "payrow" }, h("span", {}, "RIP CCP: ", h("bdi", { dir: "ltr", class: "num" }, o.r)),
-        h("button", { class: "chip wide", "aria-label": "نسخ رقم RIP", onclick: () => copyTxt(o.r, "تم نسخ رقم RIP") }, "📋 نسخ")) : null));
+      h("div", { class: "payline" }, "صاحب الحساب : ", h("b", {}, o.n || "—")),
+      o.c ? h("div", { class: "payline" }, "CCP : ", h("bdi", { dir: "ltr", class: "num" }, o.c)) : null,
+      o.r ? h("div", { class: "payline" }, "RIP : ", h("bdi", { dir: "ltr", class: "num" }, o.r)) : null,
+      o.r ? h("button", { class: "btn light sm", "aria-label": "نسخ رقم RIP", onclick: () => copyTxt(o.r, "تم نسخ رقم RIP") }, "📋 نسخ RIP") : null));
   }
   const payFields = (pre, cur, defName) => { const o = parsePay(cur) || {}; return [
     field("اسم صاحب الحساب", pre + "N", { value: o.n || defName || "", maxlength: 40 }),

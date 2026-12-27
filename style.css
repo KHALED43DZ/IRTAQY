@@ -329,3 +329,8 @@ body[data-role="teacher"] .pip-h{display:block}
 .payrow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .payc{font-weight:700}
 .num{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;unicode-bidi:isolate}
+
+/* v2.13.2: بيانات الدفع سطراً سطراً */
+.paybox{gap:4px}
+.payline{font-weight:600;line-height:1.7}
+.paybox .btn{margin-top:4px;justify-self:start}
