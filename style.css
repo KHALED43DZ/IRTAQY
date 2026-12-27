@@ -323,3 +323,9 @@ body[data-role="teacher"] .pip{cursor:move;touch-action:none}
 body[data-role="student"] .pip{pointer-events:none}
 .pip-h{position:absolute;right:0;bottom:0;width:24px;height:24px;background:#2563EBcc;border-top-left-radius:10px;cursor:nwse-resize;display:none;touch-action:none}
 body[data-role="teacher"] .pip-h{display:block}
+
+/* ===== v2.13.1: بطاقة بيانات الدفع ===== */
+.paybox{background:#FFF6DC;border:1.5px solid var(--gold);border-radius:12px;padding:8px 12px;display:grid;gap:6px}
+.payrow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.payc{font-weight:700}
+.num{font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;unicode-bidi:isolate}

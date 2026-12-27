@@ -26,11 +26,31 @@
     go("dash"); $("#dashBody").replaceChildren(h("section", { class: "card" }, h("h3", {}, "تعذر تحميل لوحتك"),
       h("p", { class: "hint" }, msg || "الاتصال بطيء أو منقطع. تحقق من الإنترنت ثم أعد المحاولة."), h("button", { class: "btn primary", onclick: () => retry() }, "إعادة المحاولة")));
   }
-  const E = (e) => toast(MSG[e && e.message] || (e && e.message) || "حدث خطأ");
+  const pwMsg = "كلمة السر: 8 أحرف على الأقل، وفيها حرف كبير ورقم ورمز (مثل @ أو #)";
+  const pwOK = (p) => p.length >= 8 && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
+  const E = (e) => toast(e && (e.code === "weak_password" || /password should|weak password/i.test(e.message || "")) ? "كلمة السر ضعيفة. " + pwMsg : MSG[e && e.message] || (e && e.message) || "حدث خطأ");
   const dzd = (n) => (n || 0).toLocaleString("en-US") + " دج";
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
   const today = () => new Date().toISOString().slice(0, 10);
   const field = (label, id, o = {}) => h("label", {}, label, h("input", { id, ...o }));
+  /* ---------- بيانات الدفع: اسم صاحب الحساب · CCP · RIP ---------- */
+  const parsePay = (str) => { try { const o = JSON.parse(str); if (o && typeof o === "object") return { n: String(o.n || ""), c: String(o.c || ""), r: String(o.r || "") }; } catch (e) {} return str ? { legacy: String(str) } : null; };
+  const packPay = (n, c, r) => JSON.stringify({ n: n.trim().slice(0, 40), c: c.replace(/[^0-9 \-]/g, "").trim().slice(0, 20), r: r.replace(/\D/g, "").slice(0, 24) });
+  async function copyTxt(t, msg) { try { await navigator.clipboard.writeText(t); toast(msg); } catch (e) { prompt("انسخ الرقم:", t); } }
+  function payBox(str, lead) {
+    const o = parsePay(str);
+    if (!o || (!o.legacy && !o.n && !o.c && !o.r)) return h("p", { class: "hint" }, lead + ": اسأل عن طريقة الدفع.");
+    if (o.legacy) return h("p", { class: "pay" }, lead + ": " + o.legacy);
+    return h("div", {}, h("p", { class: "hint" }, lead + ":"), h("div", { class: "paybox" },
+      h("div", { class: "payrow" }, h("b", {}, o.n || "—"), o.c ? h("span", { class: "payc" }, "CCP: ", h("bdi", { dir: "ltr", class: "num" }, o.c)) : null),
+      o.r ? h("div", { class: "payrow" }, h("span", {}, "RIP CCP: ", h("bdi", { dir: "ltr", class: "num" }, o.r)),
+        h("button", { class: "chip wide", "aria-label": "نسخ رقم RIP", onclick: () => copyTxt(o.r, "تم نسخ رقم RIP") }, "📋 نسخ")) : null));
+  }
+  const payFields = (pre, cur, defName) => { const o = parsePay(cur) || {}; return [
+    field("اسم صاحب الحساب", pre + "N", { value: o.n || defName || "", maxlength: 40 }),
+    field("رقم الحساب البريدي (CCP)", pre + "C", { value: o.c || "", inputmode: "numeric", maxlength: 20 }),
+    field("رقم RIP (لاستعماله في تطبيق بريدي موب)", pre + "R", { value: o.r || "", inputmode: "numeric", maxlength: 24 })]; };
+  const payRead = (pre) => packPay($("#" + pre + "N").value, $("#" + pre + "C").value, $("#" + pre + "R").value);
   let me = null, tch = null;
   const inviteT = new URLSearchParams(location.search).get("t");
   let recovering = /type=recovery/.test(location.hash);
@@ -45,7 +65,8 @@
       reg && field("رقم الهاتف", "aPhone", { type: "tel", maxlength: 20 }),
       reg && h("label", {}, "نوع الحساب", h("select", { id: "aRole" }, h("option", { value: "student" }, "تلميذ"), h("option", { value: "teacher" }, "أستاذ"))),
       field("البريد الإلكتروني", "aEmail", { type: "email", autocomplete: "email" }),
-      field("كلمة السر (6 أحرف على الأقل)", "aPass", { type: "password", autocomplete: reg ? "new-password" : "current-password" }),
+      field("كلمة السر", "aPass", { type: "password", autocomplete: reg ? "new-password" : "current-password" }),
+      reg && h("p", { class: "note" }, "8 أحرف على الأقل، وفيها حرف كبير ورقم ورمز (مثل @ أو #)."),
       h("button", { class: "btn primary", onclick: (e) => submitAuth(reg, e.currentTarget) }, reg ? "إنشاء الحساب" : "دخول"),
       h("button", { class: "btn light", onclick: () => authView(reg ? "login" : "register") }, reg ? "لدي حساب" : "ليس لدي حساب"),
       !reg && h("button", { class: "btn ghost-d", onclick: resetView }, "نسيت كلمة السر؟")].filter(Boolean));
@@ -61,16 +82,18 @@
   }
   function newPassView() {
     go("auth"); const c = $("#authCard"); c.replaceChildren(...[h("h2", {}, "كلمة سر جديدة"),
-      field("كلمة السر الجديدة (6 أحرف على الأقل)", "aPass", { type: "password", autocomplete: "new-password" }),
+      field("كلمة السر الجديدة", "aPass", { type: "password", autocomplete: "new-password" }),
+      h("p", { class: "note" }, "8 أحرف على الأقل، وفيها حرف كبير ورقم ورمز (مثل @ أو #)."),
       h("button", { class: "btn primary", onclick: async () => {
-        const password = $("#aPass").value; if (password.length < 6) return toast("كلمة السر قصيرة");
+        const password = $("#aPass").value; if (!pwOK(password)) return toast(pwMsg);
         const { error } = await sb.auth.updateUser({ password }); if (error) return E(error);
         toast("تم تغيير كلمة السر ✓"); recovering = false; history.replaceState(null, "", location.pathname); boot();
       } }, "حفظ")]);
   }
   async function submitAuth(reg, btn) {
     const email = $("#aEmail").value.trim(), password = $("#aPass").value;
-    if (!email || password.length < 6) return toast("أدخل بريداً صحيحاً وكلمة سر من 6 أحرف أو أكثر");
+    if (!email || !password) return toast("أدخل بريدك وكلمة السر");
+    if (reg && !pwOK(password)) return toast(pwMsg);
     let full_name = "";
     if (reg) { full_name = $("#aName").value.trim(); if (!full_name) return toast("اكتب اسمك"); }
     const phone = reg ? $("#aPhone").value.trim() : "", role = reg ? $("#aRole").value : "";
@@ -107,7 +130,7 @@
   function upgradeForm(cfg) {
     const pm = +cfg.price_monthly, py = +cfg.price_yearly;
     return h("div", {}, h("p", {}, "الأسعار: ", h("b", {}, (pm ? dzd(pm) + " شهرياً" : "الشهري يُحدَّد قريباً") + " · " + (py ? dzd(py) + " سنوياً" : "السنوي يُحدَّد قريباً"))),
-      cfg.pay_info ? h("p", { class: "pay" }, "ادفع على: " + cfg.pay_info) : null,
+      cfg.pay_info ? payBox(cfg.pay_info, "ادفع للمنصة على") : null,
       h("label", {}, "الخطة", h("select", { id: "upPlan" }, h("option", { value: "monthly" }, "شهرية"), h("option", { value: "yearly" }, "سنوية"))),
       field("رقم عملية الدفع", "upRef", { maxlength: 80 }),
       h("button", { class: "btn primary", onclick: async () => {
@@ -163,12 +186,12 @@
       card("سجل الحضور", Object.keys(days).length ? Object.keys(days).slice(0, 10).map((d) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, d + " · " + days[d].length + " حاضر"), h("small", {}, days[d].join("، "))))) : h("p", { class: "hint" }, "لا يوجد حضور مسجل بعد.")),
       card("ملفي وبيانات الدفع", field("المادة", "pSub", { value: tch.subject || "" }), field("المستوى", "pLvl", { value: tch.level || "" }),
         field("سعر الشهر (دج)", "pPrice", { type: "number", value: tch.price_dzd }),
-        field("بيانات الدفع (رقم بريدي موب RIP أو CCP أو غيره)", "pPay", { value: tch.payment_info || "" }),
+        ...payFields("pay", tch.payment_info, me.full_name),
         h("label", { class: "chk" }, h("input", { type: "checkbox", id: "pOpen", ...(tch.open_room ? { checked: "" } : {}) }), "غرفة مفتوحة لكل المسجلين (حصة تجريبية)"),
         h("button", { class: "btn dark", onclick: saveProfile }, "حفظ"))].filter(Boolean));
   }
   async function saveProfile() {
-    const u = { subject: $("#pSub").value.trim(), level: $("#pLvl").value.trim(), price_dzd: Math.max(0, +$("#pPrice").value | 0), payment_info: $("#pPay").value.trim(), open_room: $("#pOpen").checked };
+    const u = { subject: $("#pSub").value.trim(), level: $("#pLvl").value.trim(), price_dzd: Math.max(0, +$("#pPrice").value | 0), payment_info: payRead("pay"), open_room: $("#pOpen").checked };
     const { error } = await sb.from("teachers").update(u).eq("id", me.id); if (error) return E(error);
     Object.assign(tch, u); toast("تم الحفظ");
   }
@@ -193,9 +216,9 @@
       card("ملخص المنصة", h("p", {}, "الأساتذة: ", h("b", {}, teachers.length), " · المشتركون في النسخة المدفوعة: ", h("b", {}, premN)),
         h("p", {}, "اشتراكات التلاميذ الفعالة: ", h("b", {}, act.length)), h("p", {}, "إيرادات الترقيات المؤكدة: ", h("b", {}, dzd(rev)))),
       card("أسعار النسخة المدفوعة", field("السعر الشهري (دج)", "pM", { type: "number", value: cfg.price_monthly || "" }), field("السعر السنوي (دج)", "pY", { type: "number", value: cfg.price_yearly || "" }),
-        field("بيانات الدفع (RIP أو CCP)", "pP", { value: cfg.pay_info || "" }),
+        ...payFields("pm", cfg.pay_info, me.full_name),
         h("button", { class: "btn dark", onclick: async () => {
-          for (const [k, id] of [["price_monthly", "#pM"], ["price_yearly", "#pY"], ["pay_info", "#pP"]]) { const { error } = await sb.rpc("admin_set_setting", { p_key: k, p_value: $(id).value.trim() }); if (error) return E(error); }
+          for (const [k, v] of [["price_monthly", $("#pM").value.trim()], ["price_yearly", $("#pY").value.trim()], ["pay_info", payRead("pm")]]) { const { error } = await sb.rpc("admin_set_setting", { p_key: k, p_value: v }); if (error) return E(error); }
           toast("تم حفظ الأسعار");
         } }, "حفظ الأسعار")),
       card("طلبات الترقية (" + ups.length + ")", ups.length ? ups.map((u) => h("div", { class: "rowx" }, h("div", {}, h("b", {}, name(u.teacher_id)), h("small", {}, (u.plan === "yearly" ? "سنوية" : "شهرية") + " · " + dzd(u.amount_dzd) + " · مرجع: " + (u.payment_ref || "—"))),
@@ -250,7 +273,7 @@
     if (!t) return toast("لا يوجد أستاذ بهذا الرمز");
     box.append(h("div", { class: "found" }, h("h3", {}, t.profiles.full_name), h("p", {}, [t.subject, t.level].filter(Boolean).join(" · ") || "—"),
       h("p", {}, "السعر: ", h("b", {}, dzd(t.price_dzd) + " / شهر")),
-      h("p", { class: "pay" }, "ادفع للأستاذ على: " + (t.payment_info || "اسأل الأستاذ عن طريقة الدفع")),
+      payBox(t.payment_info, "ادفع للأستاذ على"),
       h("label", {}, "عدد الأشهر", h("select", { id: "fMonths" }, [1, 2, 3, 6].map((n) => h("option", { value: n }, n)))),
       field("رقم عملية الدفع أو ملاحظة", "fRef", { maxlength: 80 }),
       h("button", { class: "btn primary", onclick: async () => {
